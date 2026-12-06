@@ -7,11 +7,30 @@
 const LS_KEY = "feelc.llm";
 const messages = []; // {role, content}
 
-// ---- LLM settings (localStorage) ----
-function loadCfg() {
-  try { return JSON.parse(localStorage.getItem(LS_KEY)) || {}; } catch { return {}; }
+// ---- LLM settings (PQBox-backed sealed store) ----
+let configStore;
+let pageConfig = {};
+function loadCfg() { return configStore?.current() || pageConfig; }
+async function initCfg() {
+  try {
+    const [{ createConfigStore }, { sealedStore }] = await Promise.all([
+      import("./config-store.mjs"), import("./vendor/llm-sealed-store.js"),
+    ]);
+    configStore = createConfigStore({ storage: localStorage, sealed: sealedStore({ dbName: "feelc-secrets-v1" }), legacyKey: LS_KEY });
+    if (!await configStore.load()) toast("Could not migrate the old settings. They remain available for this page; retry when storage is available.", "err");
+  } catch {
+    toast("Encrypted settings are unavailable. New credentials will stay in memory for this page.", "err");
+  }
 }
-function saveCfg(cfg) { localStorage.setItem(LS_KEY, JSON.stringify(cfg)); }
+async function saveCfg(cfg) {
+  if (configStore) {
+    try {
+      if (await configStore.save(cfg)) return true;
+    } catch { /* no plaintext fallback */ }
+  } else pageConfig = cfg;
+  toast("Settings could not be saved securely; credentials are available for this page only.", "err");
+  return false;
+}
 function refreshStatus() {
   const c = loadCfg();
   const el = $("llm-status");
@@ -260,9 +279,9 @@ function openSettings() {
   $("settings").showModal();
   $("cfg-model").focus();
 }
-function onSettingsClose() {
+async function onSettingsClose() {
   if ($("settings").returnValue === "save") {
-    saveCfg({
+    await saveCfg({
       provider: $("cfg-provider").value,
       model: $("cfg-model").value.trim(),
       baseURL: $("cfg-baseurl").value.trim(),
@@ -272,7 +291,8 @@ function onSettingsClose() {
   }
 }
 
-window.addEventListener("DOMContentLoaded", () => {
+window.addEventListener("DOMContentLoaded", async () => {
+  await initCfg();
   refreshStatus();
   $("chat-form").addEventListener("submit", sendChat);
   $("verify-btn").addEventListener("click", verify);

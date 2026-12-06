@@ -17,7 +17,9 @@
     "test": "npm run test -w feelc",
     "build:wasm": "make wasm",
     "release": "semantic-release",
-    "release:dry": "semantic-release --dry-run --no-ci"
+    "release:dry": "semantic-release --dry-run --no-ci",
+    "vendor:secrets": "node scripts/vendor-sealed-store.mjs",
+    "test:secrets": "node --test internal/service/web-tests/config-store.test.mjs"
   },
   "engines": {
     "node": ">=18"
@@ -29,6 +31,10 @@
     "@semantic-release/git": "^10.0.1",
     "@semantic-release/github": "^12.0.8",
     "@semantic-release/release-notes-generator": "^14.1.1",
+    "esbuild": "0.28.2",
     "semantic-release": "^25.0.5"
+  },
+  "dependencies": {
+    "llm-connect": "3.0.5"
   }
 }

@@ -37,6 +37,11 @@ jobs:
       - name: Build the native feelc CLI
         run: make build
       - run: npm ci
+      - name: Verify embedded secrets bundle and migration
+        run: |
+          npm run vendor:secrets
+          git diff --exit-code -- internal/service/web/vendor
+          npm run test:secrets
       - name: Build feelc (compiles the engine to WASM + bundles TS)
         run: npm run build -w feelc
       - name: Unit tests (WASM behaviour)
