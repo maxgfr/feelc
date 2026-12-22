@@ -93,3 +93,16 @@ func TestImpossibleDomainsAndBoundsAreErrors(t *testing.T) {
 		t.Errorf("a domain of one value: %v", err)
 	}
 }
+
+// The name of a decision replaced what the model computes, and a name the model does not have was ignored.
+func TestUnknownInputsAreErrors(t *testing.T) {
+	src := "model \"m\" {}\ninput income : number\ninput age : number\ndecision ratio : number = income / 2\ndecision d : number {\n  needs: ratio, age\n  hit: first\n  > 10 | - => 1\n  - | > 18 => 2\n  default => 3\n}"
+	for name, want := range map[string]string{"ratio": "is a decision", "incom": "no such input (it has: age, income)"} {
+		for _, v := range []any{1, nil} {
+			_, err := engine.Run(src, "d", map[string]any{"income": 100, "age": 1, name: v})
+			if err == nil || !strings.Contains(err.Error(), `input "`+name+`": `) || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s=%v: got %v", name, v, err)
+			}
+		}
+	}
+}

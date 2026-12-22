@@ -3,7 +3,9 @@ package ir
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	apd "github.com/cockroachdb/apd/v3"
@@ -81,32 +83,51 @@ func ParseDuration(s string) (Value, error) {
 // (callers pass JSON strings; the declared type decides the parse). Mutates the map in place. An input
 // of another type than declared is a loud error (ADR 0003): the string "true" for a boolean would
 // otherwise match no cell and fall to the `default` line. null is left as null (three-valued semantics).
+// So is a name that is no input of the model: a typo would leave the real input missing, and the name of a
+// decision would replace what the model computes.
 func CoerceInputs(cm *CompiledModel, inputs map[string]Value) error {
-	badName, bad := "", error(nil) // several bad inputs: always report the same one
-	for name, t := range cm.Inputs {
-		v, ok := inputs[name]
-		if !ok || v.Tag == TagNull {
-			continue
-		}
-		c, err := coerceInput(t, v)
-		if err != nil {
-			if bad == nil || name < badName {
-				badName, bad = name, err
-			}
-			continue
-		}
-		inputs[name] = c
+	names := make([]string, 0, len(inputs)) // sorted: with several bad inputs, always report the same one
+	for name := range inputs {
+		names = append(names, name)
 	}
-	if bad != nil {
-		return fmt.Errorf("input %q: %w", badName, bad)
+	sort.Strings(names)
+	for _, name := range names {
+		t, ok := cm.Inputs[name]
+		if !ok {
+			return unknownInput(cm, name)
+		}
+		if inputs[name].Tag == TagNull {
+			continue
+		}
+		v, err := Coerce(t, inputs[name])
+		if err != nil {
+			return fmt.Errorf("input %q: %w", name, err)
+		}
+		inputs[name] = v
 	}
 	return nil
 }
 
-func coerceInput(t Type, v Value) (Value, error) {
+func unknownInput(cm *CompiledModel, name string) error {
+	if _, ok := cm.Decision(name); ok {
+		return fmt.Errorf("input %q: this is a decision, which the model computes: give its inputs instead", name)
+	}
+	known := make([]string, 0, len(cm.Inputs))
+	for n := range cm.Inputs {
+		known = append(known, n)
+	}
+	sort.Strings(known)
+	return fmt.Errorf("input %q: the model has no such input (it has: %s)", name, strings.Join(known, ", "))
+}
+
+// Coerce checks that v is of type t; an ISO string is accepted for, and turned into, a date or a duration.
+func Coerce(t Type, v Value) (Value, error) {
 	want, word := TagNull, ""
 	switch t {
 	case TypeDate, TypeDuration:
+		if (t == TypeDate && v.Tag == TagDate) || (t == TypeDuration && v.Tag == TagDuration) {
+			return v, nil
+		}
 		if v.Tag != TagString {
 			return v, fmt.Errorf("expected an ISO %s string", typeWord(t))
 		}
