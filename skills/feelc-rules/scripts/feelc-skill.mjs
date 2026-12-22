@@ -14,17 +14,27 @@
 // Otherwise: installation message + exit 1.
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", ".."); // feelc/skills/feelc-rules/scripts -> feelc/ repo root
 const localBin = join(repoRoot, "feelc");
 
 function onPath(cmd) {
-  const r = spawnSync(process.platform === "win32" ? "where" : "command", process.platform === "win32" ? [cmd] : ["-v", cmd], { encoding: "utf8" });
-  return r.status === 0 ? (r.stdout || "").trim().split("\n")[0] : null;
+  // Not `command -v`: it is a shell built-in, with no executable of that name on most Linux systems.
+  const exts = process.platform === "win32" ? (process.env.PATHEXT || ".EXE").split(";") : [""];
+  for (const dir of (process.env.PATH || "").split(delimiter)) {
+    for (const ext of exts) {
+      const file = join(dir, cmd + ext);
+      try {
+        accessSync(file, constants.X_OK);
+        if (dir && statSync(file).isFile()) return file;
+      } catch {}
+    }
+  }
+  return null;
 }
 
 function tryBuildLocal() {

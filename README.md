@@ -3,7 +3,7 @@
 [![CI](https://github.com/maxgfr/feelc/actions/workflows/ci.yml/badge.svg)](https://github.com/maxgfr/feelc/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/maxgfr/feelc?sort=semver)](https://github.com/maxgfr/feelc/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
-[![Go](https://img.shields.io/badge/go-1.23%2B-00ADD8.svg)](https://go.dev/)
+[![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8.svg)](https://go.dev/)
 [![Playground](https://img.shields.io/badge/try-WASM%20playground-4ea1ff.svg)](https://maxgfr.github.io/feelc/playground/)
 
 > **An AI-native business-rules engine** (DMN/FEEL) **compiled to Go**: an LLM writes and explains the
@@ -21,9 +21,11 @@ One CGO-free static binary, no runtime dependencies:
 
 ```sh
 git clone https://github.com/maxgfr/feelc && cd feelc
-go build -o feelc ./cmd/feelc          # Go 1.23+ (or: docker build -t feelc .)
+go build -o feelc ./cmd/feelc          # Go 1.25+ (or: docker build -t feelc .)
 
 cat > tax.rules <<'RULES'
+model "tax" {}
+
 input income : number >= 0
 decision band : string {
   needs: income

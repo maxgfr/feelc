@@ -6,7 +6,7 @@ fails plainly (or is reported as honest degradation), never accepted-then-misint
 
 ## Prerequisites & build
 
-- **Go 1.23+** (see `go.mod` and the CI/release workflows).
+- **Go 1.25+** (see `go.mod` and the CI/release workflows).
 - The FEEL parser is a **vendored fork** under `third_party/feel`, pinned via a `replace` in
   `go.mod` (exports `FunCall.Args`, fixes a parser DoS — see [ADR 0004 §1](docs/adr/0004-deferrals.md)).
   Do not "de-vendor" it.

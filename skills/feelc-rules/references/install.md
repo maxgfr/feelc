@@ -16,7 +16,7 @@ The wrapper `scripts/feelc-skill.mjs` looks for `feelc` in this order:
 
 ## Getting feelc
 
-- Clone and build (Go ≥ 1.22):
+- Clone and build (Go ≥ 1.25):
   ```sh
   git clone https://github.com/maxgfr/feelc
   cd feelc && go build -o feelc ./cmd/feelc
