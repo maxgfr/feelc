@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/maxgfr/feelc/internal/engine"
+	"github.com/maxgfr/feelc/internal/loader"
 )
 
 const typedModel = `model "m" {}
@@ -66,5 +67,29 @@ func TestIgnoredDeclarationsAreErrors(t *testing.T) {
 		if out, err := engine.Run(head+c[0], "d", map[string]any{"a": 1}); err == nil || !strings.Contains(err.Error(), c[1]) {
 			t.Errorf("%s: got %v, %v; want an error with %q", name, out, err, c[1])
 		}
+	}
+}
+
+// Domains and cells nothing can satisfy. The verifier found no point to test, or no number to sort, and
+// panicked: one such line stopped the CLI and the MCP server.
+func TestImpossibleDomainsAndBoundsAreErrors(t *testing.T) {
+	for name, c := range map[string][3]string{
+		"reversed":          {"number in [10..0]", "> 0", "domain is empty"},
+		"open on one point": {"number in (1..1)", "> 0", "domain is empty"},
+		"no member":         {"number in {}", "> 0", "domain is empty"},
+		"string bounds":     {`number in ["a".."b"]`, "> 0", "must be numbers"},
+		"string bound":      {`number >= "a"`, "> 0", "must be numbers"},
+		"range on a string": {"string >= 0", `"x"`, "needs a number input"},
+		"string comparison": {"string", `< "b"`, "only numbers can be compared"},
+		"string range":      {"string", `["a".."b"]`, "bounds must be numbers"},
+		"in a set":          {"string", `"x", > "b"`, "only numbers can be compared"},
+	} {
+		src := "model \"m\" {}\ninput a : " + c[0] + "\ndecision d : number {\n  needs: a\n  hit: first\n  " + c[1] + " => 1\n  default => 2\n}"
+		if _, _, _, err := loader.Compile([]byte(src)); err == nil || !strings.Contains(err.Error(), c[2]) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	if _, _, _, err := loader.Compile([]byte("model \"m\" {}\ninput a : number in [1..1]\ndecision d : number {\n  needs: a\n  hit: first\n  1 => 1\n}")); err != nil {
+		t.Errorf("a domain of one value: %v", err)
 	}
 }

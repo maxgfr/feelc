@@ -35,7 +35,7 @@ func Compile(m *model.Model) (*ir.CompiledModel, error) {
 			return nil, diag.Wrap(diag.CodeInputSyntax, in.Line, fmt.Sprintf("input %q", in.Name), err)
 		}
 		cm.Domains[in.Name] = dom
-		if err := checkEnumMemberTypes(cm.Inputs[in.Name], dom); err != nil {
+		if err := checkDomain(cm.Inputs[in.Name], dom); err != nil {
 			return nil, diag.Wrap(diag.CodeInputSyntax, in.Line, fmt.Sprintf("input %q", in.Name), err)
 		}
 		if md := irMeta(in.Meta); !md.Empty() {
@@ -402,6 +402,9 @@ func normalizeNode(node feel.Node, src string, valid map[string]bool, bkms map[s
 		if err != nil {
 			return ir.CellTest{}, diag.Wrap(diag.CodeLiteral, line, fmt.Sprintf("upper bound of %q", src), err).WithCol(col)
 		}
+		if lo.Tag != ir.TagNumber || hi.Tag != ir.TagNumber {
+			return ir.CellTest{}, diag.Newf(diag.CodeLiteral, line, "range %q: the bounds must be numbers", src).WithCol(col)
+		}
 		return ir.CellTest{Op: ir.OpInRange, A: lo, B: hi, AOpen: n.StartOpen, BOpen: n.EndOpen}, nil
 	case *feel.MultiTests:
 		ct := ir.CellTest{Op: ir.OpInSet}
@@ -419,6 +422,9 @@ func normalizeNode(node feel.Node, src string, valid map[string]bool, bkms map[s
 				op, err := mapOp(n.Op, line, col)
 				if err != nil {
 					return ir.CellTest{}, err
+				}
+				if op != ir.OpEq && op != ir.OpNe && lit.Tag != ir.TagNumber {
+					return ir.CellTest{}, diag.Newf(diag.CodeLiteral, line, "cell %q: only numbers can be compared with %s", src, n.Op).WithCol(col)
 				}
 				return ir.CellTest{Op: op, A: lit}, nil
 			}
@@ -582,8 +588,31 @@ func parseHitPolicy(s string, no int) (ir.HitPolicy, ir.Aggregation, error) {
 	}
 }
 
-// parseDomain interprets an input domain constraint (`in [a..b]`, `>= 0`, `in {..}`)
-// into an ir.Domain for completeness checking. An unrecognized form -> DomNone (no error).
+// checkDomain rejects a domain the input can never be in: no value at all, or bounds of another type. The
+// verifier has no point to test there.
+func checkDomain(t ir.Type, dom ir.Domain) error {
+	switch dom.Kind {
+	case ir.DomEnum:
+		if len(dom.Enum) == 0 {
+			return fmt.Errorf("the domain is empty: no value is allowed")
+		}
+		return checkEnumMemberTypes(t, dom)
+	case ir.DomNumeric:
+		if t != ir.TypeNumber {
+			return fmt.Errorf("a range domain needs a number input, not a %s", typeText(t))
+		}
+		if (!dom.LoInf && dom.Lo.Tag != ir.TagNumber) || (!dom.HiInf && dom.Hi.Tag != ir.TagNumber) {
+			return fmt.Errorf("the bounds of the domain must be numbers")
+		}
+		if !dom.LoInf && !dom.HiInf {
+			if c := decimal.Cmp(dom.Lo.Num, dom.Hi.Num); c > 0 || (c == 0 && (dom.LoOpen || dom.HiOpen)) {
+				return fmt.Errorf("the domain is empty: no value is allowed")
+			}
+		}
+	}
+	return nil
+}
+
 // checkEnumMemberTypes rejects an `in {..}` domain whose members do not all match the input's declared
 // scalar type (e.g. `number in {1,2,"x"}`). Without it the verifier's discrete-enum witnesses silently
 // drop the mistyped member, yielding a false "complete" verdict and a false dead-rule (NE-1).
@@ -655,6 +684,8 @@ func typeText(t ir.Type) string {
 	return "value"
 }
 
+// parseDomain interprets an input domain constraint (`in [a..b]`, `>= 0`, `in {..}`)
+// into an ir.Domain for completeness checking. An unrecognized form -> DomNone (no error).
 func parseDomain(s string) (ir.Domain, error) {
 	rest := strings.TrimSpace(s)
 	if rest == "" {
