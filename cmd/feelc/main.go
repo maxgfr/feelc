@@ -262,10 +262,6 @@ func cmdFmt(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Report losses (never silently conform) — on stderr, not in the output.
-	if strings.Contains(string(src), "#") || strings.Contains(string(src), "rounding:") {
-		fmt.Fprintln(os.Stderr, "note: `feelc fmt` does not preserve comments or the body of the `model { ... }` block")
-	}
 	switch {
 	case *check:
 		if string(src) != formatted {

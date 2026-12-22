@@ -25,14 +25,15 @@ decision <name> : <type> {                            # decision table
 }
 ```
 
-- `# ...`: comment (outside strings), stripped on read (**not preserved** by `feelc fmt`).
+- `# ...`: comment (outside strings), kept by `feelc fmt`. One with the shape of a table row
+  (`# score | dti => result`) is aligned with the columns.
 - `<type>`: `number`, `string`, `boolean`, or a declared `type ... = context {...}` name.
 
 ## Declarations
 
 | Form | Meaning |
 |-------|------|
-| `model "credit" {}` | model name (the `{ rounding: ... }` body is ignored, not stored) |
+| `model "credit" {}` | model name. The only setting of the body is `{ rounding: half_even }`, which states what the engine always does; anything else is an error |
 | `input credit_score : number in [300..850]` | input data + **domain** (completeness check) |
 | `input hire_date : date` / `input notice : duration` | temporal types (whole-day, ADR 0014); literals `date("YYYY-MM-DD")`, `duration("P30D")` |
 | `type Out = context { ok: boolean, label: string }` | multi-column output type |

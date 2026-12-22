@@ -1,6 +1,8 @@
 package fmtrules_test
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,120 +11,17 @@ import (
 
 	"github.com/maxgfr/feelc/internal/dsl"
 	"github.com/maxgfr/feelc/internal/fmtrules"
+	"github.com/maxgfr/feelc/internal/ir"
+	"github.com/maxgfr/feelc/internal/loader"
 	"github.com/maxgfr/feelc/internal/model"
 )
 
-func examplePaths(t *testing.T) []string {
-	t.Helper()
-	var out []string
-	for _, name := range []string{"credit", "benefits", "insurance", "promo"} {
-		out = append(out, filepath.Join("..", "..", "examples", name, name+".rules"))
-	}
-	return out
-}
-
-// Idempotence: fmt(fmt(x)) == fmt(x) over the 4 examples + a mini one. And the output reparses without error.
-func TestIdempotentAndReparses(t *testing.T) {
-	srcs := map[string]string{
-		"mini": `model "m" {}
-input a : number
-input bb : number
-decision d : number {
-  needs: a, bb
-  hit: first
-  >= 1 | < 2 => 10
-  default => 0
-}`,
-	}
-	for _, p := range examplePaths(t) {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		srcs[p] = string(b)
-	}
-	for name, src := range srcs {
-		out1, err := fmtrules.Source(src)
-		if err != nil {
-			t.Fatalf("%s: fmt: %v", name, err)
-		}
-		out2, err := fmtrules.Source(out1)
-		if err != nil {
-			t.Fatalf("%s: formatted output does not reparse: %v\n%s", name, err, out1)
-		}
-		if out1 != out2 {
-			t.Errorf("%s: non idempotent\n--- out1 ---\n%s\n--- out2 ---\n%s", name, out1, out2)
-		}
-	}
-}
-
-// Structural round-trip: Parse(Format(Parse(src))) preserves the structure (names, types, outputs).
-func TestRoundTripStructure(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "..", "examples", "credit", "credit.rules"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	m1, err := dsl.Parse(string(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := fmtrules.Format(m1)
-	m2, err := dsl.Parse(out)
-	if err != nil {
-		t.Fatalf("reformat does not reparse: %v\n%s", err, out)
-	}
-	if m1.Name != m2.Name {
-		t.Errorf("name %q != %q", m1.Name, m2.Name)
-	}
-	if len(m1.Inputs) != len(m2.Inputs) {
-		t.Errorf("inputs %d != %d", len(m1.Inputs), len(m2.Inputs))
-	}
-	if len(m1.Decisions) != len(m2.Decisions) {
-		t.Fatalf("decisions %d != %d", len(m1.Decisions), len(m2.Decisions))
-	}
-	for i := range m1.Decisions {
-		d1, d2 := m1.Decisions[i], m2.Decisions[i]
-		if d1.Name != d2.Name || d1.TypeName != d2.TypeName {
-			t.Errorf("decision %d: (%s:%s) != (%s:%s)", i, d1.Name, d1.TypeName, d2.Name, d2.TypeName)
-		}
-		if len(d1.Rules) != len(d2.Rules) {
-			t.Errorf("decision %q: %d rules != %d", d1.Name, len(d1.Rules), len(d2.Rules))
-		}
-	}
-}
-
-// Accepted LOSSES: comments and the body of the `model` block (rounding:) are absent from the output.
-func TestDocumentedLosses(t *testing.T) {
-	src := `model "m" {
-  rounding: half_even
-}
-input a : number   # the score
-decision d : number {
-  needs: a
-  hit: first
-  # col => out
-  >= 1 => 10
-  default => 0
-}`
-	out, err := fmtrules.Source(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "rounding") {
-		t.Errorf("expected loss: `rounding:` must not survive\n%s", out)
-	}
-	if strings.Contains(out, "#") || strings.Contains(out, "the score") || strings.Contains(out, "col => out") {
-		t.Errorf("expected loss: comments must not survive\n%s", out)
-	}
-	// The essential structure is preserved.
-	if !strings.Contains(out, `model "m" {}`) || !strings.Contains(out, "decision d : number") {
-		t.Errorf("structure not preserved\n%s", out)
-	}
-}
-
 // everything holds each construct the parser stores: fmt rewrites the source of truth, so it must write
 // all of them back.
-const everything = `model "all" {}
+const everything = `# Header of the file
+model "all" { # one setting
+  rounding: half_even   # the only way
+}
 @title "Income"
 @doc "Before tax"
 @question "What do you earn?"
@@ -208,31 +107,151 @@ func bare(t *testing.T, src string) *model.Model {
 	return m
 }
 
-func TestFormatLosesNothingTheParserReads(t *testing.T) {
-	srcs := map[string]string{"everything": everything}
-	paths, _ := filepath.Glob(filepath.Join("..", "..", "examples", "*", "*.rules"))
-	more, _ := filepath.Glob(filepath.Join("..", "..", "sample-project", "*.rules"))
-	if paths = append(paths, more...); len(paths) < 8 {
-		t.Fatalf("examples not found: %v", paths)
-	}
-	for _, p := range paths {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
+// comments lists the comments of src, white space aside.
+func comments(src string) []string {
+	var out []string
+	for _, l := range strings.Split(src, "\n") {
+		if _, c := dsl.SplitComment(l); c != "" {
+			out = append(out, strings.Join(strings.Fields(c), ""))
 		}
-		srcs[p] = string(b)
 	}
+	return out
+}
+
+// hashWithoutLines is the hash of a compiled model, the line numbers it holds aside.
+func hashWithoutLines(t *testing.T, cm *ir.CompiledModel) string {
+	t.Helper()
+	for i := range cm.Decisions {
+		d := &cm.Decisions[i]
+		d.Line = 0
+		if d.Table == nil {
+			continue
+		}
+		for j := range d.Table.Rules {
+			d.Table.Rules[j].Line = 0
+			for k := range d.Table.Rules[j].Conds {
+				d.Table.Rules[j].Conds[k].Line = 0
+			}
+		}
+	}
+	h, err := ir.Hash(cm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%x", h)
+}
+
+// Every model file of the repository, and one with every construct: formatting changes neither the meaning
+// nor the comments, and formatting again changes nothing.
+func TestFormatLosesNothing(t *testing.T) {
+	srcs := map[string]string{"everything": everything, "crlf": strings.ReplaceAll(everything, "\n", "\r\n")}
+	root := filepath.Join("..", "..")
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git") {
+			return filepath.SkipDir
+		}
+		if filepath.Ext(p) == ".rules" {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			srcs[p] = string(b)
+		}
+		return nil
+	})
+	if err != nil || len(srcs) < 90 {
+		t.Fatalf("model files: %d, %v", len(srcs), err)
+	}
+	compiled := 0
 	for name, src := range srcs {
 		out, err := fmtrules.Source(src)
 		if err != nil {
-			t.Fatalf("%s: %v", name, err)
+			t.Errorf("%s: %v", name, err)
+			continue
 		}
 		if want, got := bare(t, src), bare(t, out); !reflect.DeepEqual(want, got) {
 			t.Errorf("%s: formatting changed the model\nwant %+v\ngot  %+v\n%s", name, want, got, out)
 		}
+		if want, got := comments(src), comments(out); !reflect.DeepEqual(want, got) {
+			t.Errorf("%s: comments\nwant %q\ngot  %q", name, want, got)
+		}
+		if strings.Contains(src, "rounding:") != strings.Contains(out, "rounding:") {
+			t.Errorf("%s: the model body changed\n%s", name, out)
+		}
 		if again, err := fmtrules.Source(out); err != nil || again != out {
 			t.Errorf("%s: not idempotent (%v)\n%s\n%s", name, err, out, again)
 		}
+		if cm, _, _, err := loader.Compile([]byte(src)); err == nil {
+			compiled++
+			after, _, _, err := loader.Compile([]byte(out))
+			if err != nil {
+				t.Errorf("%s: no longer compiles: %v", name, err)
+			} else if h1, h2 := hashWithoutLines(t, cm), hashWithoutLines(t, after); h1 != h2 {
+				t.Errorf("%s: the compiled model changed", name)
+			}
+		}
+	}
+	if compiled < 80 {
+		t.Errorf("only %d models compile", compiled)
+	}
+}
+
+func TestFormatPlacesComments(t *testing.T) {
+	src := `# Aid rules, v3
+
+
+# reviewed in May
+model "m" {rounding: half_even}  # exact
+input a:number # score
+input longer : number   # the "other" # one
+# --- decisions ---
+@title   "Rate"   # shown in the UI
+decision d : number {   # first match
+
+      needs: a,longer
+  hit:first
+  #  a | longer => rate
+     < 5 | - => 10 # low
+  # < 7 | "x" => 20
+     # nobody asked for more
+     - | >= 100 => 20      # high
+
+  default => 0
+
+}
+# end`
+	want := `# Aid rules, v3
+
+# reviewed in May
+model "m" { rounding: half_even }  # exact
+
+input a      : number  # score
+input longer : number  # the "other" # one
+
+# --- decisions ---
+@title "Rate"          # shown in the UI
+decision d : number {  # first match
+  needs: a, longer
+  hit: first
+  # a     | longer => rate
+  < 5     | -      => 10  # low
+  # < 7   | "x"    => 20
+  # nobody asked for more
+  -       | >= 100 => 20  # high
+
+  default |        => 0
+}
+# end
+`
+	got, err := fmtrules.Source(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
 

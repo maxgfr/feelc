@@ -17,7 +17,7 @@ on a compile error (see [error schema](error-schema.md)).
 | `feelc explain` | `--rules <f>` · `--decision <name>` · `--input '<json>'` · `--json` | Justification trace: winning rule + contributing cells with source lines. |
 | `feelc inputs` | `--rules <f>` · `--decision <name>` · `--json` | The inputs a decision transitively needs (question-flow / simulator). |
 | `feelc compile` | `--rules <f>` · `-o <model.ir.bin>` · `--json` | Compile `.rules` → canonical IR; prints the model hash on stderr. |
-| `feelc fmt` | `--rules <f>` · `-w` (rewrite) · `--check` (exit≠0 if unformatted) | Canonical pretty-printer. Does **not** preserve comments or the `model { … }` body. |
+| `feelc fmt` | `--rules <f>` · `-w` (rewrite) · `--check` (exit≠0 if unformatted) | Canonical pretty-printer: spacing and alignment only. Comments, the `model { … }` body and the order of the file are kept. |
 
 ## Verification
 
