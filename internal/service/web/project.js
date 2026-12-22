@@ -1,7 +1,7 @@
 "use strict";
 // Project-mode UI (additive, zero-dependency). Activates ONLY when GET /v1/project returns 200
 // (i.e. `feelc serve --project`); in single-file mode it does nothing and the existing UI is untouched.
-// Reuses shared.js/app.js globals: $, api, renderGraph, banner, clearReport, escapeHtml, verify, refreshAll.
+// Reuses shared.js/app.js globals: $, api, request, renderGraph, banner, clearReport, escapeHtml, verify, refreshAll.
 
 let PROJECT = null;
 let CURRENT_MODULE = null;
@@ -122,7 +122,7 @@ async function refreshProject() {
 async function selectModule(name) {
   CURRENT_MODULE = name;
   renderModuleList();
-  const res = await fetch(`/v1/modules/${encodeURIComponent(name)}/source`);
+  const res = await request(`/v1/modules/${encodeURIComponent(name)}/source`);
   $("source").value = res.ok ? await res.text() : "";
   ensureSaveButton();
   // refreshAll (shared.js) re-verifies, re-graphs and rebuilds the reactive simulator for this module.

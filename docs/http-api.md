@@ -13,7 +13,7 @@
   current mode; `502` an upstream LLM call failed.
 - The server listens on `127.0.0.1:8080` unless `--addr` says otherwise.
 - **Opt-in hardening** (default off): with `serve --auth-token`, every route except `/healthz`/`/readyz`
-  requires `Authorization: Bearer <tok>` (`401` otherwise); with `serve --rate-limit`, requests are capped
+  and the static files of `--ui` requires `Authorization: Bearer <tok>` (`401` otherwise); with `serve --rate-limit`, requests are capped
   per client IP (`429` over budget). Every response carries an `X-Request-ID` (echoing a supplied one).
 - **ETag / optimistic concurrency**: `GET /v1/model`, `GET /v1/project` and `GET /v1/modules/{name}/source`
   return an `ETag` (the content hash). A module write may send it back to detect a concurrent edit instead

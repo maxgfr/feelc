@@ -134,6 +134,21 @@
     </form>
   </dialog>
 
+  <!-- access token dialog (server started with --auth-token) -->
+  <dialog id="token-dialog" aria-label="Access token">
+    <form method="dialog">
+      <h3>Access token</h3>
+      <p class="note">This server was started with <code>--auth-token</code>. The token is kept in this page
+        only: it is asked for again after a reload.</p>
+      <label>Token <input id="token-input" type="password" autocomplete="current-password" required autofocus /></label>
+      <div class="field-err" id="token-err" role="alert" hidden>The server refused this token.</div>
+      <div class="dialog-actions">
+        <button id="token-cancel" type="button" class="ghost">Cancel</button>
+        <button value="ok" class="primary">Continue</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
 
   <script>

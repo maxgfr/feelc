@@ -72,9 +72,30 @@ function toast(msg, kind) {
   setTimeout(() => { t.style.transition = "opacity .25s"; t.style.opacity = "0"; setTimeout(() => t.remove(), 260); }, 3200);
 }
 
+// ---- access token of a server started with --auth-token ----
+// askToken resolves to what was typed, or to null when the dialog is dismissed.
+function askToken(refused) {
+  const dialog = $("token-dialog"), input = $("token-input");
+  $("token-err").hidden = !refused;
+  $("token-cancel").onclick = () => dialog.close(); // not a submit button: Enter would press it
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => {
+      const token = dialog.returnValue === "ok" ? input.value.trim() : null;
+      input.value = "";
+      if (token === null) toast("This server needs its access token. Reload the page to enter it.", "err");
+      resolve(token);
+    }, { once: true });
+  });
+}
+const authFetch = import("./auth.mjs").then(({ createAuthFetch }) =>
+  createAuthFetch({ fetch: (path, opts) => fetch(path, opts), ask: askToken }));
+
 // ---- HTTP transport: the `api` shared.js + project.js call ----
+async function request(path, opts) { return (await authFetch)(path, opts); }
 async function api(path, opts) {
-  const res = await fetch(path, opts);
+  const res = await request(path, opts);
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }

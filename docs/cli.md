@@ -64,7 +64,8 @@ The server listens on `127.0.0.1:8080`: this machine only. `--addr :8080` listen
 included, so set a token with it; without one, `serve` prints a warning at start.
 
 - `--auth-token` (or `FEELC_AUTH_TOKEN`) requires `Authorization: Bearer <tok>` on every route except the
-  health probes (missing/invalid ⇒ `401`).
+  health probes and the UI's own files (missing/invalid ⇒ `401`). The UI (`--ui`) asks for the token and
+  keeps it in the page's memory only, so it asks again after a reload.
 - Without a token, a request whose `Host` is not `localhost`, an IP address or the name in `--addr` gets
   `403` (health probes excepted): a web page whose name is made to resolve to your machine (DNS rebinding)
   is stopped there. Behind a reverse proxy, or for another container that uses a service name, list the

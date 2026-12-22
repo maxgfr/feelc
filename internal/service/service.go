@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -261,10 +262,11 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 }
 
 // authMW enforces bearer-token auth when a token is configured (the health probes are always exempt so
-// orchestrators can probe without a credential). Constant-time comparison avoids a timing oracle.
+// orchestrators can probe without a credential, and so are the UI's own files: the page has to load to
+// ask for the token). Constant-time comparison avoids a timing oracle.
 func (s *Server) authMW(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.authToken == "" || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+		if s.authToken == "" || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || s.isUIFile(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -276,6 +278,19 @@ func (s *Server) authMW(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isUIFile reports whether r reads a file of the embedded UI. They are the same in every feelc binary and
+// hold nothing of the served rules. Only names that exist in the embed match, never an API route.
+func (s *Server) isUIFile(r *http.Request) bool {
+	if !s.EnableUI || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+		return false
+	}
+	if r.URL.Path == "/" {
+		return true
+	}
+	info, err := fs.Stat(uiFS(), strings.TrimPrefix(r.URL.Path, "/"))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // rateLimitMW caps requests per client IP when a limiter is configured (probes exempt).
