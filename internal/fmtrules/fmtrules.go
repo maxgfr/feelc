@@ -8,7 +8,9 @@
 //   - the body of the `model` block (e.g. `rounding: half_even`): consumed, not stored;
 //   - the original alignment/spacing and Cell.Col.
 //
-// These losses are documented and locked by a test; `feelc fmt` reports them on stderr.
+// These losses are documented and locked by a test; `feelc fmt` reports them on stderr. Everything else
+// the parser stores (annotations, units, applicability, brackets, ...) must be written back: `fmt -w`
+// rewrites the source of truth.
 package fmtrules
 
 import (
@@ -46,6 +48,10 @@ func Format(m *model.Model) string {
 			if in.Domain != "" {
 				line += " " + in.Domain
 			}
+			if in.Unit != "" {
+				line += ` unit "` + in.Unit + `"`
+			}
+			writeMeta(&b, in.Meta)
 			b.WriteString(strings.TrimRight(line, " ") + "\n")
 		}
 	}
@@ -82,8 +88,20 @@ func Format(m *model.Model) string {
 	return b.String()
 }
 
+// writeMeta writes the annotations of the next input/decision. A value holds no quote (the parser stops at it).
+func writeMeta(b *strings.Builder, m model.Meta) {
+	for _, a := range [][2]string{{"title", m.Title}, {"doc", m.Doc}, {"question", m.Question}, {"source", m.Source}} {
+		if a[1] != "" {
+			fmt.Fprintf(b, "@%s \"%s\"\n", a[0], a[1])
+		}
+	}
+}
+
 func writeDecision(b *strings.Builder, d model.Decision) {
-	if d.Expr != nil { // literal-expression decision
+	writeMeta(b, d.Meta)
+	// One line when it can hold the whole decision; a percent literal is only read in block form.
+	if d.Expr != nil && d.Applicable == nil && len(d.Needs) == 0 && d.HitPolicy == "" && len(d.Priority) == 0 &&
+		!strings.HasSuffix(d.Expr.Src, "%") {
 		fmt.Fprintf(b, "decision %s : %s = %s\n", d.Name, d.TypeName, d.Expr.Src)
 		return
 	}
@@ -91,7 +109,9 @@ func writeDecision(b *strings.Builder, d model.Decision) {
 	if len(d.Needs) > 0 {
 		fmt.Fprintf(b, "  needs: %s\n", strings.Join(d.Needs, ", "))
 	}
-	fmt.Fprintf(b, "  hit: %s\n", d.HitPolicy)
+	if d.HitPolicy != "" {
+		fmt.Fprintf(b, "  hit: %s\n", d.HitPolicy)
+	}
 	if len(d.Priority) > 0 {
 		prio := make([]string, len(d.Priority))
 		for i, c := range d.Priority {
@@ -99,69 +119,60 @@ func writeDecision(b *strings.Builder, d model.Decision) {
 		}
 		fmt.Fprintf(b, "  priority: %s\n", strings.Join(prio, ", "))
 	}
+	if d.Bracket != "" {
+		fmt.Fprintf(b, "  bracket: %s\n", d.Bracket)
+	}
+	if d.Expr != nil {
+		fmt.Fprintf(b, "  = %s\n", d.Expr.Src)
+	}
+	if d.Applicable != nil {
+		not := ""
+		if d.ApplicableNeg {
+			not = "not "
+		}
+		fmt.Fprintf(b, "  %sapplicable if %s\n", not, d.Applicable.Src)
+	}
 
-	nCond := len(d.Needs)
 	// Max width per column (conditions and outputs), deterministic alignment -> idempotent.
-	condW := make([]int, nCond)
-	hasDefault := false
-	var nOut int
+	condW := make([]int, len(d.Needs))
 	outW := []int{}
+	widen := func(w []int, k, n int) []int {
+		for len(w) <= k {
+			w = append(w, 0)
+		}
+		w[k] = max(w[k], n)
+		return w
+	}
 	for _, r := range d.Rules {
 		if r.IsDefault {
-			hasDefault = true
+			condW = widen(condW, 0, len("default"))
 		}
-		if len(r.Outputs) > nOut {
-			nOut = len(r.Outputs)
-			outW = make([]int, nOut)
+		for j, c := range r.Conds {
+			condW = widen(condW, j, len(c.Src))
 		}
-	}
-	for _, r := range d.Rules {
-		if !r.IsDefault {
-			for j := 0; j < nCond && j < len(r.Conds); j++ {
-				if w := len(r.Conds[j].Src); w > condW[j] {
-					condW[j] = w
-				}
-			}
+		for k, c := range r.Outputs {
+			outW = widen(outW, k, len(c.Src))
 		}
-		for k := 0; k < len(r.Outputs) && k < nOut; k++ {
-			if w := len(r.Outputs[k].Src); w > outW[k] {
-				outW[k] = w
-			}
-		}
-	}
-	if hasDefault && nCond > 0 && len("default") > condW[0] {
-		condW[0] = len("default")
 	}
 
 	for _, r := range d.Rules {
-		cells := make([]string, nCond)
+		srcs := make([]string, len(r.Conds))
+		for j, c := range r.Conds {
+			srcs[j] = c.Src
+		}
 		if r.IsDefault {
-			for j := 0; j < nCond; j++ {
-				if j == 0 {
-					cells[0] = fmt.Sprintf("%-*s", condW[0], "default")
-				} else {
-					cells[j] = fmt.Sprintf("%-*s", condW[j], "")
-				}
-			}
-		} else {
-			for j := 0; j < nCond; j++ {
-				src := ""
-				if j < len(r.Conds) {
-					src = r.Conds[j].Src
-				}
-				cells[j] = fmt.Sprintf("%-*s", condW[j], src)
-			}
+			srcs = make([]string, len(condW))
+			srcs[0] = "default"
+		}
+		cells := make([]string, len(srcs))
+		for j, src := range srcs {
+			cells[j] = fmt.Sprintf("%-*s", condW[j], src)
 		}
 		outs := make([]string, len(r.Outputs))
 		for k, c := range r.Outputs {
 			outs[k] = fmt.Sprintf("%-*s", outW[k], c.Src)
 		}
-		var line string
-		if nCond > 0 {
-			line = "  " + strings.Join(cells, " | ") + " => " + strings.Join(outs, " | ")
-		} else {
-			line = "  => " + strings.Join(outs, " | ")
-		}
+		line := "  " + strings.Join(cells, " | ") + " => " + strings.Join(outs, " | ")
 		b.WriteString(strings.TrimRight(line, " ") + "\n")
 	}
 	b.WriteString("}\n")
