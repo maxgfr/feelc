@@ -26,32 +26,43 @@ var ErrPreconditionFailed = errors.New("precondition failed: the module was modi
 // current project is held behind a mutex; publishing the swapped project to the registry is the caller's
 // job (the service owns the registry), so this type stays pure and unit-testable.
 type Workspace struct {
-	dir         string
+	path        string // what was opened: a directory, or a single .rules file
+	dir         string // where the modules are
 	strict      bool
 	hasManifest bool
 	isDir       bool
 
 	mu    sync.Mutex
+	rev   uint64
 	cur   *Project
 	cache moduleCache // incremental-reload cache (dir projects): reuse unchanged modules by source hash
 }
 
-// OpenWorkspace loads a project directory for mutation/hot-reload.
-func OpenWorkspace(dir string, strict bool) (*Workspace, error) {
-	p, err := Load(dir)
+// OpenWorkspace loads a project directory (or a single .rules file) for mutation/hot-reload.
+func OpenWorkspace(path string, strict bool) (*Workspace, error) {
+	p, err := Load(path)
 	if err != nil {
 		return nil, err
 	}
 	if strict && p.Blockers() > 0 {
 		return nil, fmt.Errorf("%d verification blocker(s) (strict mode) — project not opened", p.Blockers())
 	}
-	info, _ := os.Stat(dir)
-	_, statErr := os.Stat(filepath.Join(dir, ManifestName))
-	w := &Workspace{dir: dir, strict: strict, hasManifest: statErr == nil, isDir: info != nil && info.IsDir(), cur: p}
+	info, _ := os.Stat(path)
+	w := &Workspace{path: path, dir: p.Dir, strict: strict, isDir: info != nil && info.IsDir()}
 	if w.isDir {
+		_, statErr := os.Stat(filepath.Join(path, ManifestName))
+		w.hasManifest = statErr == nil
 		w.cache = cacheOf(p.Modules)
 	}
+	w.swap(p)
 	return w, nil
+}
+
+// swap makes p the current project (caller holds w.mu, or owns w).
+func (w *Workspace) swap(p *Project) {
+	w.rev++
+	p.Revision = w.rev
+	w.cur = p
 }
 
 // Current returns the current linked project (lock-free for the caller's snapshot).
@@ -74,14 +85,14 @@ func (w *Workspace) Reload() (*Project, error) {
 // which guards w.cache).
 func (w *Workspace) load() (*Project, error) {
 	if w.isDir {
-		p, cache, err := loadCached(w.dir, w.cache)
+		p, cache, err := loadCached(w.path, w.cache)
 		if err != nil {
 			return nil, err
 		}
 		w.cache = cache
 		return p, nil
 	}
-	return Load(w.dir) // single-file project: nothing to reuse
+	return Load(w.path) // single-file project: nothing to reuse
 }
 
 // PutModule replaces an existing module's source (last-writer-wins). See PutModuleIfMatch.
@@ -133,6 +144,9 @@ func (w *Workspace) CreateModuleIfNoneMatch(name, source string, ifNoneMatchStar
 			return nil, ErrPreconditionFailed
 		}
 		return nil, fmt.Errorf("module %q already exists", name)
+	}
+	if !w.isDir {
+		return nil, fmt.Errorf("this project is the single file %s: serve its directory to add modules", w.path)
 	}
 	path := name + ".rules"
 	full := filepath.Join(w.dir, path)
@@ -285,7 +299,7 @@ func (w *Workspace) reloadLocked() (*Project, error) {
 	if w.strict && p.Blockers() > 0 {
 		return nil, fmt.Errorf("%d verification blocker(s) (strict mode) — change not applied", p.Blockers())
 	}
-	w.cur = p
+	w.swap(p)
 	return p, nil
 }
 

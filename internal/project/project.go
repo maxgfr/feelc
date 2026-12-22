@@ -81,6 +81,7 @@ type Project struct {
 	Modules  []*Module
 	Merged   *ir.CompiledModel
 	Hash     string
+	Revision uint64 // order in which a Workspace swapped it in (0 outside a workspace)
 }
 
 // Module returns a module by name.

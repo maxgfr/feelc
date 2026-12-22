@@ -4,6 +4,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -134,15 +135,19 @@ func (s *Server) SetWorkspace(ws *project.Workspace) { s.ws = ws }
 // under publishMu, so a concurrent watcher reload and HTTP mutation cannot leave the two out of sync.
 // A redundant publish (same hash — e.g. the watcher re-reading our own atomic write) skips the registry
 // version bump but still refreshes the project object. The single-module source is kept so GET /v1/source
-// still works in that case.
+// still works in that case, and an edit the hash does not see (a comment) is published for its sake.
+// Two edits can get here in the other order than they were written to disk: the older one is dropped.
 func (s *Server) PublishProject(p *project.Project) {
 	s.publishMu.Lock()
 	defer s.publishMu.Unlock()
-	if cur := s.reg.Current(); cur == nil || cur.Hash != p.Hash {
-		var src []byte
-		if len(p.Modules) == 1 {
-			src = p.Modules[0].Source
-		}
+	if served := s.proj.Load(); served != nil && p.Revision < served.Revision {
+		return
+	}
+	var src []byte
+	if len(p.Modules) == 1 {
+		src = p.Modules[0].Source
+	}
+	if cur := s.reg.Current(); cur == nil || cur.Hash != p.Hash || !bytes.Equal(cur.Source, src) {
 		s.reg.StoreWithSource(p.Merged, p.Hash, src)
 	}
 	s.proj.Store(p)
@@ -344,15 +349,11 @@ func (rl *rateLimiter) allow(ip string) bool {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 	now := time.Now()
-	if len(rl.buckets) > rlMaxBuckets {
-		for k, b := range rl.buckets {
-			if now.Sub(b.last) > time.Minute {
-				delete(rl.buckets, k)
-			}
-		}
-	}
 	b := rl.buckets[ip]
 	if b == nil {
+		if len(rl.buckets) >= rlMaxBuckets {
+			rl.evict(now)
+		}
 		b = &tokenBucket{tokens: rl.burst, last: now}
 		rl.buckets[ip] = b
 	}
@@ -366,6 +367,23 @@ func (rl *rateLimiter) allow(ip string) bool {
 		return true
 	}
 	return false
+}
+
+// evict makes room for one bucket: those idle long enough to be full again hold nothing, and when none is,
+// any one goes.
+func (rl *rateLimiter) evict(now time.Time) {
+	full := time.Duration(rl.burst / rl.rps * float64(time.Second))
+	for k, b := range rl.buckets {
+		if now.Sub(b.last) >= full {
+			delete(rl.buckets, k)
+		}
+	}
+	for k := range rl.buckets {
+		if len(rl.buckets) < rlMaxBuckets {
+			return
+		}
+		delete(rl.buckets, k)
+	}
 }
 
 // bodyLimitMW caps every request body so the file-writing endpoints (and the candidate compilers) cannot
