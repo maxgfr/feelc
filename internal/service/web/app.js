@@ -98,7 +98,7 @@ async function api(path, opts) {
   const res = await request(path, opts);
   const text = await res.text();
   let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+  try { data = text ? parseJSON(text) : null; } catch { data = { raw: text }; }
   return { ok: res.ok, status: res.status, data };
 }
 
@@ -149,6 +149,16 @@ function pushThinking() {
   return () => div.remove();
 }
 
+// openModule is the module whose text is in the editor: "" outside of project mode, null while one loads.
+const openModule = () => (typeof editedModule === "function" ? editedModule() : "");
+// placeDraft puts a draft in the editor it was asked from. When another module was opened meanwhile, the
+// draft stays in the conversation: in the editor, the next Save would write it over that module.
+const placeable = (asked) => asked !== null && asked === openModule();
+function placeDraft(asked, put) {
+  if (placeable(asked)) return put();
+  pushError(`The draft was not put in the editor: ${asked ? `it is for the module "${asked}"` : "no module was open when it was asked"}. Copy it from the conversation.`);
+}
+
 // applyDraft installs LLM-authored rules into the editor and kicks the live pipeline (auto-verify is
 // gated by the checkbox; the graph + reactive simulator always refresh so the result is visible).
 function applyDraft(rules) {
@@ -170,6 +180,7 @@ async function sendChat(e) {
   const stopThinking = pushThinking();
   // retry re-submits the same prompt (without duplicating it in the thread).
   const retry = () => { input.value = prompt; sendChat(new Event("submit")); };
+  const asked = openModule();
   try {
     let spec = (typeof projectChatRequest === "function") ? projectChatRequest(messages, cfg) : null;
     if (!spec) spec = { path: "/v1/chat", body: JSON.stringify({ messages, llm: cfg }) };
@@ -184,7 +195,7 @@ async function sendChat(e) {
     }
     if (!ok) { pushError(`Chat failed (${status}): ${data?.error || "unknown error"}`, retry); return; }
     pushMsg("assistant", data.message || "(empty reply)");
-    if (data.rules) applyDraft(data.rules);
+    if (data.rules) placeDraft(asked, () => applyDraft(data.rules));
   } catch (err) {
     stopThinking();
     pushError("Network error: " + err.message, retry);
@@ -199,6 +210,7 @@ async function ingest() {
   if (!source) return;
   const btn = $("ingest-btn");
   btn.disabled = true; btn.textContent = "…";
+  const asked = openModule();
   clearReport();
   banner("ok", "Drafting rules from the specification, then verifying & repairing…");
   try {
@@ -213,7 +225,13 @@ async function ingest() {
       return;
     }
     if (!ok) { clearReport(); banner("err", `ingest failed (${status}): ${data?.error || "unknown error"}`); return; }
-    if (data.rules) { $("source").value = data.rules; }
+    if (data.rules && !placeable(asked)) {
+      clearReport();
+      pushMsg("assistant", "```rules\n" + data.rules + "\n```");
+      placeDraft(asked);
+      return;
+    }
+    if (data.rules) $("source").value = data.rules;
     clearReport();
     $("report").appendChild(renderIngestSteps(data.rounds, data.converged, data.blockers));
     ((data.verify && data.verify.findings) || []).forEach(renderFinding);
@@ -253,7 +271,7 @@ async function explainLast() {
   n.textContent = "…";
   const { ok, status, data } = await api("/v1/assist", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ task: "explain", payload: window.lastRun, llm: loadCfg() }),
+    body: stringifyJSON({ task: "explain", payload: window.lastRun, llm: loadCfg() }),
   });
   if (status === 501) { n.textContent = "Configure your LLM (⚙) to use AI explanations."; return; }
   n.textContent = ok ? (data.message || "") : `explain failed (${status}): ${data?.error || ""}`;
@@ -261,24 +279,25 @@ async function explainLast() {
 
 // ---- AI test generation (draft claims -> check deterministically) ----
 async function genTests() {
-  if (!$("source").value.trim()) return;
+  const rules = $("source").value; // the claims are about this text, whatever is in the editor later
+  if (!rules.trim()) return;
   clearReport();
   banner("ok", "Asking the LLM to draft test cases…");
   const { ok, status, data } = await api("/v1/assist", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ task: "tests", payload: { rules: $("source").value }, llm: loadCfg() }),
+    body: JSON.stringify({ task: "tests", payload: { rules }, llm: loadCfg() }),
   });
   clearReport();
   if (status === 501) { banner("err", "Configure your LLM (⚙) to generate tests."); return; }
   if (!ok) { banner("err", `tests failed (${status}): ${data?.error || ""}`); return; }
   let claims;
-  try { claims = JSON.parse(firstJSONArray(data.message)); } catch (e) { banner("err", "LLM did not return a JSON array of claims."); return; }
+  try { claims = parseJSON(firstJSONArray(data.message)); } catch (e) { banner("err", "LLM did not return a JSON array of claims."); return; }
   const res = await api("/v1/check", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rules: $("source").value, claims }),
+    body: stringifyJSON({ rules, claims }),
   });
   clearReport();
-  if (!res.ok) { banner("err", `check failed (${res.status})`); return; }
+  if (!res.ok) { banner("err", `check failed (${res.status}): ${res.data?.error?.message || res.data?.error || ""}`); return; }
   const findings = (res.data.report && res.data.report.findings) || [];
   banner(res.data.blockers > 0 ? "err" : "ok", `${claims.length} generated claim(s) checked — ${res.data.blockers} disagreement(s)`);
   findings.forEach(renderFinding);

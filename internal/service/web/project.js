@@ -4,7 +4,12 @@
 // Reuses shared.js/app.js globals: $, api, request, renderGraph, banner, clearReport, escapeHtml, verify, refreshAll.
 
 let PROJECT = null;
-let CURRENT_MODULE = null;
+let CURRENT_MODULE = null; // the one selected in the rail
+let OPEN = null; // {name, etag}: the one whose text is in the editor, null until it is loaded
+let SAVING = false;
+
+// editedModule tells app.js whose text is in the editor ("" when there is no project).
+const editedModule = () => (PROJECT ? OPEN && OPEN.name : "");
 
 async function initProject() {
   const { ok, status, data } = await api("/v1/project");
@@ -119,14 +124,43 @@ async function refreshProject() {
   if (ok && data && data.modules) { PROJECT = data; renderModuleList(); await loadHealth(); }
 }
 
+// selectModule loads a module in the editor. Until its text is there nothing can be typed or saved, and the
+// text of a module that is no longer the selected one is dropped.
 async function selectModule(name) {
+  if (SAVING) { toast("A module is being saved: select another one when it is done.", "err"); return; }
+  const current = latest("module");
   CURRENT_MODULE = name;
-  renderModuleList();
-  const res = await request(`/v1/modules/${encodeURIComponent(name)}/source`);
-  $("source").value = res.ok ? await res.text() : "";
+  OPEN = null;
+  $("source").value = "";
   ensureSaveButton();
+  updateEditor();
+  renderModuleList();
+  let text, etag, failure;
+  try {
+    const res = await request(`/v1/modules/${encodeURIComponent(name)}/source`);
+    text = await res.text();
+    etag = res.headers.get("ETag");
+    if (!res.ok) failure = `status ${res.status}`;
+  } catch (e) { failure = e.message; }
+  if (!current()) return;
+  if (failure) {
+    if (typeof refreshAll === "function") await refreshAll(); // the editor is empty: so is the rest
+    if (current()) banner("err", `module "${name}" could not be loaded (${failure}): select it again`);
+    return;
+  }
+  OPEN = { name, etag };
+  $("source").value = text;
+  updateEditor();
   // refreshAll (shared.js) re-verifies, re-graphs and rebuilds the reactive simulator for this module.
   if (typeof refreshAll === "function") refreshAll();
+}
+
+function updateEditor() {
+  $("source").readOnly = !OPEN;
+  const btn = $("save-module-btn");
+  if (!btn) return;
+  btn.disabled = !OPEN || SAVING;
+  btn.textContent = SAVING ? "…" : "Save";
 }
 
 function ensureSaveButton() {
@@ -143,14 +177,27 @@ function ensureSaveButton() {
 }
 
 async function saveModule() {
-  if (!CURRENT_MODULE) return;
-  const btn = $("save-module-btn");
-  btn.disabled = true; btn.textContent = "…";
-  const { ok, status, data } = await api(`/v1/modules/${encodeURIComponent(CURRENT_MODULE)}/source`, {
-    method: "PUT", headers: { "Content-Type": "text/plain" }, body: $("source").value,
-  });
-  btn.disabled = false; btn.textContent = "Save";
+  const open = OPEN;
+  if (!open || SAVING) return;
+  SAVING = true;
+  updateEditor();
+  let ok, status, data;
+  try {
+    ({ ok, status, data } = await api(`/v1/modules/${encodeURIComponent(open.name)}/source`, {
+      method: "PUT", headers: { "Content-Type": "text/plain", "If-Match": open.etag }, body: $("source").value,
+    }));
+  } catch (e) {
+    data = { error: e.message };
+    status = "network error";
+  } finally {
+    SAVING = false;
+    updateEditor();
+  }
   clearReport();
+  if (status === 412) {
+    banner("err", `not saved: "${open.name}" was changed since you opened it. Your text is still in the editor: copy it, then select the module again to load the current version.`);
+    return;
+  }
   if (!ok) {
     const e = data && data.error;
     const msg = e && e.message ? `not saved — compile error${e.line ? " (line " + e.line + ")" : ""}: ${e.message}`
@@ -158,6 +205,7 @@ async function saveModule() {
     banner("err", msg);
     return;
   }
+  open.etag = `"${data.modules.find((m) => m.name === open.name).etag}"`;
   banner(data.status === "blocked" ? "err" : "ok", `saved · project ${data.status} · ${data.blockers} blocker(s)`);
   await refreshProject();
 }
@@ -214,9 +262,11 @@ async function deleteModule(name) {
     confirmLabel: "Delete", danger: true,
   });
   if (v !== "ok") return;
-  const { ok, status, data } = await api(`/v1/modules/${encodeURIComponent(name)}`, { method: "DELETE" });
-  if (!ok) { toast(`delete failed (${status}): ${errText(data)}`, "err"); return; }
-  if (CURRENT_MODULE === name) CURRENT_MODULE = null;
+  const listed = PROJECT.modules.find((m) => m.name === name);
+  if (!listed || SAVING) { toast(`module "${name}" was not deleted: ${SAVING ? "a module is being saved" : "it is no longer there"}`, "err"); return; }
+  const { ok, status, data } = await api(`/v1/modules/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "If-Match": `"${listed.etag}"` } });
+  if (!ok) { toast(`delete failed (${status}): ${errText(data)}`, "err"); if (status === 412) await refreshProject(); return; }
+  if (CURRENT_MODULE === name) { CURRENT_MODULE = null; OPEN = null; updateEditor(); }
   await refreshProject();
   if (PROJECT.modules.length && !CURRENT_MODULE) selectModule(PROJECT.modules[0].name);
   toast(`module "${name}" deleted`, "ok");
@@ -266,7 +316,9 @@ async function showDashboard() {
 async function showProjectGraph() {
   const g = $("graph");
   g.innerHTML = "";
+  const current = latest("graph");
   const { ok, data } = await api("/v1/project/graph");
+  if (!current()) return;
   if (!ok) { g.textContent = "graph unavailable"; return; }
   renderGraph(g, data.graph);
 }

@@ -23,6 +23,57 @@ function debounce(fn, ms) {
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
 }
 
+// latest starts a new run of `key` and returns a function telling whether it is still the newest one: an
+// answer that arrives after a later question was asked must not be shown as the answer to it.
+const runs = {};
+function latest(key) {
+  const mine = (runs[key] = (runs[key] || 0) + 1);
+  return () => runs[key] === mine;
+}
+
+// ---- JSON with exact numbers: a JavaScript number has 53 bits, the engine's decimals have 34 digits ----
+// ExactNumber holds the text of a number that a JavaScript number would not print back the same.
+class ExactNumber {
+  constructor(text) { this.text = text; }
+  toString() { return this.text; }
+}
+// parseJSON is JSON.parse, with those numbers as ExactNumber.
+function parseJSON(text) {
+  JSON.parse(text); // throws the usual errors; below, the text is known to be valid
+  const tokens = text.match(/"(?:[^"\\]|\\.)*"|[[\]{}]|[^\s[\]{},:"]+/g);
+  let i = 0;
+  const value = () => {
+    const t = tokens[i++];
+    if (t === "[") {
+      const list = [];
+      while (tokens[i] !== "]") list.push(value());
+      i++;
+      return list;
+    }
+    if (t === "{") {
+      const entries = [];
+      while (tokens[i] !== "}") entries.push([JSON.parse(tokens[i++]), value()]);
+      i++;
+      return Object.fromEntries(entries);
+    }
+    const v = JSON.parse(t);
+    return typeof v === "number" && String(v) !== t ? new ExactNumber(t) : v;
+  };
+  return value();
+}
+// stringifyJSON is JSON.stringify for what parseJSON returns.
+function stringifyJSON(v, indent = 0, pad = "") {
+  if (v instanceof ExactNumber) return v.text;
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  const list = Array.isArray(v), inner = pad + " ".repeat(indent);
+  const parts = list
+    ? v.map((x) => stringifyJSON(x, indent, inner))
+    : Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${JSON.stringify(k)}:${indent ? " " : ""}${stringifyJSON(x, indent, inner)}`);
+  const [open, close] = list ? "[]" : "{}";
+  if (!parts.length || !indent) return open + parts.join(",") + close;
+  return `${open}\n${inner}${parts.join(",\n" + inner)}\n${pad}${close}`;
+}
+
 // ---- small POST helpers so callers don't repeat headers (WASM ignores method/headers) ----
 const postText = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "text/plain" }, body });
 const postJSON = (path, obj) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
@@ -30,7 +81,8 @@ const postJSON = (path, obj) => api(path, { method: "POST", headers: { "Content-
 // ====================================================================================
 // verification report
 // ====================================================================================
-function clearReport() { const r = $("report"); if (r) r.innerHTML = ""; }
+// clearReport empties the report for something new; what it returns tells whether that is still the newest.
+function clearReport() { const r = $("report"); if (r) r.innerHTML = ""; return latest("report"); }
 function banner(cls, text) {
   const r = $("report"); if (!r) return;
   const d = document.createElement("div");
@@ -54,8 +106,9 @@ function renderFinding(f) {
 async function verify() {
   const src = $("source").value;
   if (!src.trim()) { clearReport(); return; }
-  clearReport();
+  const current = clearReport();
   const { ok, status, data } = await postText("/v1/verify", src);
+  if (!current()) return;
   if (!ok) {
     const e = data && data.error;
     banner("err", e && e.message ? `compile error${e.line ? " (line " + e.line + ")" : ""}: ${e.message}` : `verify failed (${status})`);
@@ -84,8 +137,10 @@ async function showGraph() {
   const g = $("graph");
   if (!g) return;
   g.innerHTML = "";
+  const current = latest("graph");
   if (!src.trim()) return;
   const { ok, status, data } = await postText("/v1/graph", src);
+  if (!current()) return;
   if (!ok) {
     const e = data && data.error;
     g.textContent = e && e.message ? `compile error${e.line ? " (line " + e.line + ")" : ""}: ${e.message}` : `graph failed (${status})`;
@@ -283,9 +338,11 @@ async function showTrace() {
   const t = $("trace");
   if (!t) return;
   t.innerHTML = "";
+  const current = latest("trace");
   if (!src.trim()) return;
   const spec = $("ingest-source") ? $("ingest-source").value : "";
   const { ok, status, data } = await postJSON("/v1/trace", { rules: src, spec });
+  if (!current()) return;
   if (!ok) {
     const e = data && data.error;
     t.textContent = e && e.message ? `compile error: ${e.message}` : `traceability failed (${status})`;
@@ -333,7 +390,7 @@ function renderTrace(container, rep) {
 //   number/string/date/duration -> string (exact text, never JS-Number-coerced)
 //   boolean                      -> boolean
 // `decInfo` carries per-decision unit/kind/hitPolicy for the result card.
-const sim = { goal: "", meta: [], input: {}, decInfo: {}, syncing: false, lastTrace: null, runGen: 0 };
+const sim = { goal: "", meta: [], input: {}, decInfo: {}, syncing: false, lastTrace: null };
 
 function parseEnum(domain) {
   const m = (domain || "").match(/in\s*\{(.+)\}/);
@@ -351,7 +408,7 @@ function parseRange(domain) {
 // fmtVal renders an engine value for display (objects/lists compacted, strings unquoted-ish).
 function fmtVal(v) {
   if (v === null || v === undefined) return "null";
-  if (typeof v === "object") return JSON.stringify(v);
+  if (typeof v === "object") return stringifyJSON(v);
   return String(v);
 }
 const NUMRE = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/;
@@ -390,8 +447,10 @@ function populateGoalSelect(decisions) {
 // doesn't wipe what the user typed. It then runs the goal.
 async function rebuildSim() {
   const src = $("source").value;
+  const current = latest("sim");
   if (!src.trim()) { clearSim(); return; }
   const m = await postText("/v1/model", src);
+  if (!current()) return;
   if (!m.ok || !m.data.decisions || !m.data.decisions.length) { clearSim(); return; }
   populateGoalSelect(m.data.decisions);
   await rebuildInputsForGoal();
@@ -399,8 +458,10 @@ async function rebuildSim() {
 
 async function rebuildInputsForGoal() {
   const src = $("source").value;
+  const current = latest("sim");
   if (!src.trim() || !sim.goal) { clearSim(); return; }
   const req = await postJSON("/v1/required", { rules: src, decision: sim.goal });
+  if (!current()) return;
   const newMeta = (req.ok && req.data.inputs) ? req.data.inputs : [];
   const oldByName = {};
   sim.meta.forEach((x) => { oldByName[x.name] = x; });
@@ -418,6 +479,8 @@ async function rebuildInputsForGoal() {
 }
 
 function clearSim() {
+  latest("run"); // the run on its way is about rules that are gone
+  setRecomputing(false);
   sim.meta = []; sim.input = {}; sim.goal = ""; sim.lastTrace = null;
   const f = $("sim-form"); if (f) f.innerHTML = "";
   const r = $("result"); if (r) r.innerHTML = "";
@@ -563,7 +626,7 @@ function onJsonChange() {
   let obj;
   if (raw === "") obj = {};
   else {
-    try { obj = JSON.parse(raw); }
+    try { obj = parseJSON(raw); }
     catch (e) { if (err) { err.textContent = "invalid JSON: " + e.message; err.classList.add("show"); } return; }
     if (obj === null || typeof obj !== "object" || Array.isArray(obj)) {
       if (err) { err.textContent = "input must be a JSON object"; err.classList.add("show"); }
@@ -571,34 +634,17 @@ function onJsonChange() {
     }
   }
   if (err) { err.textContent = ""; err.classList.remove("show"); }
-  // Update canonical values for widget display. For numbers we keep the EXACT source token from the raw
-  // textarea (not String(JSON.parse(...)), which would round through a JS f64 and then leak that rounded
-  // value back into the submitted JSON the next time a widget is touched — silently breaking the
-  // decimal-exact guarantee). The textarea itself is still submitted verbatim by runGoal.
+  // Update canonical values for widget display. String() of a number read by parseJSON is its exact text: a
+  // rounded one would leak back into the submitted JSON the next time a widget is touched. The textarea
+  // itself is still submitted verbatim by runGoal.
   sim.meta.forEach((inp) => {
     if (!(inp.name in obj)) { delete sim.input[inp.name]; return; }
     const v = obj[inp.name];
     if (inp.type === "boolean") { sim.input[inp.name] = !!v; return; }
-    if (inp.type === "number") {
-      const tok = rawNumberToken(raw, inp.name);
-      sim.input[inp.name] = tok != null ? tok : String(v);
-      return;
-    }
     sim.input[inp.name] = String(v);
   });
   renderWidgets();
   debouncedRun();
-}
-
-// rawNumberToken returns the exact source text of a top-level numeric value in the (flat, scalar) input
-// JSON object, so a high-precision decimal pasted into the editor is preserved verbatim rather than
-// rounded through JS Number. Returns null if the key is absent or its value is not a bare number.
-function rawNumberToken(raw, key) {
-  const k = JSON.stringify(String(key)); // exact quoted key; immune to prefix collisions ("a" vs "ab")
-  const i = raw.indexOf(k);
-  if (i < 0) return null;
-  const m = /^\s*:\s*(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(raw.slice(i + k.length));
-  return m ? m[1] : null;
 }
 
 function setRecomputing(on) {
@@ -614,21 +660,23 @@ async function runGoal() {
   const src = $("source").value;
   const goal = sim.goal;
   const result = $("result");
+  const current = latest("run");
+  setRecomputing(false);
   if (!src.trim() || !goal) { if (result) result.innerHTML = ""; return; }
   // Don't submit an incomplete object: if a required input is empty or not-yet-valid, the field-level
   // hints (validateField) already say so — skip the run instead of provoking a cryptic global
   // "unknown variable at execution time" engine error.
-  if (missingRequired()) { setRecomputing(false); return; }
+  if (missingRequired()) return;
   const box = $("input");
   let rawJSON = box ? box.value.trim() : buildInputJSON(false);
   if (rawJSON === "") rawJSON = "{}";
-  try { const o = JSON.parse(rawJSON); if (o === null || typeof o !== "object" || Array.isArray(o)) throw 0; }
+  let input;
+  try { input = parseJSON(rawJSON); if (input === null || typeof input !== "object" || Array.isArray(input)) throw 0; }
   catch { return; } // invalid JSON: onJsonChange already surfaced it; don't run
-  const myGen = ++sim.runGen; // stale-response guard: only the latest run may apply its result
   const body = `{"rules":${JSON.stringify(src)},"decision":${JSON.stringify(goal)},"input":${rawJSON},"full":true}`;
   setRecomputing(true);
   const { ok, status, data } = await api("/v1/run", { method: "POST", headers: { "Content-Type": "application/json" }, body });
-  if (myGen !== sim.runGen) return; // a newer edit already fired a later run — drop this stale response
+  if (!current()) return; // a newer edit already fired a later run — drop this stale response
   setRecomputing(false);
   if (!ok) {
     sim.lastTrace = null;
@@ -641,15 +689,13 @@ async function runGoal() {
     highlightGraph(null);
     return;
   }
-  window.lastRun = { decision: goal, input: safeParse(rawJSON), output: data.output, trace: data.trace };
+  window.lastRun = { decision: goal, input, output: data.output, trace: data.trace };
   sim.lastTrace = data.trace || null;
   renderResult(data, goal);
   markActiveInputs(data.trace);
   highlightGraph(data.trace);
 }
 const debouncedRun = debounce(runGoal, 160);
-
-function safeParse(s) { try { return JSON.parse(s); } catch { return {}; } }
 
 // missingRequired reports whether any displayed (goal-required) input lacks a usable value — empty, or
 // a number still mid-typing/invalid (NUMRE). buildInputJSON drops such entries, which would make the
@@ -749,7 +795,7 @@ function renderResult(data, goal) {
 
   const raw = document.createElement("details");
   raw.className = "rc-raw";
-  raw.innerHTML = `<summary>raw output & trace</summary><pre>${escapeHtml(JSON.stringify(data, null, 2))}</pre>`;
+  raw.innerHTML = `<summary>raw output & trace</summary><pre>${escapeHtml(stringifyJSON(data, 2))}</pre>`;
   result.appendChild(raw);
 }
 

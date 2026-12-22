@@ -49,7 +49,7 @@ async function api(path, opts) {
   }
   let data = null;
   try {
-    data = JSON.parse(window.feelc[fn](body));
+    data = parseJSON(window.feelc[fn](body));
   } catch (e) {
     return { ok: false, status: 500, data: { error: String(e) } };
   }
