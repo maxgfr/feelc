@@ -6,6 +6,7 @@ import (
 
 	feel "github.com/pbinitiative/feel"
 
+	"github.com/maxgfr/feelc/internal/compiler"
 	"github.com/maxgfr/feelc/internal/model"
 )
 
@@ -18,7 +19,13 @@ import (
 //   - `default` line: emitted as an "all any" rule (DMN has no default keyword);
 //   - `applicable if`: DMN has no non-applicable value, null stands for it;
 //   - units, and the bounded-quantifier sugar.
+//
+// A model that does not compile is refused: what the compiler rejects (`applicable if` on a table, say) has
+// no meaning to export.
 func Export(m *model.Model) ([]byte, []string, error) {
+	if _, err := compiler.Compile(m); err != nil {
+		return nil, nil, err
+	}
 	var warns []string
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
@@ -101,8 +108,12 @@ func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warn
 			}
 			fmt.Fprintf(b, "        <inputEntry><text>%s</text></inputEntry>\n", xmlEsc(cell))
 		}
-		for _, o := range r.Outputs {
-			fmt.Fprintf(b, "        <outputEntry><text>%s</text></outputEntry>\n", xmlEsc(cellText(o)))
+		for k, o := range r.Outputs {
+			text := cellText(o)
+			if _, ok := o.Node.(*feel.StringNode); ok && (outs[k].typ == "date" || outs[k].typ == "duration") {
+				text = outs[k].typ + "(" + text + ")" // feelc also reads the bare ISO string
+			}
+			fmt.Fprintf(b, "        <outputEntry><text>%s</text></outputEntry>\n", xmlEsc(text))
 		}
 		b.WriteString("      </rule>\n")
 	}
