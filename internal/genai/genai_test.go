@@ -219,3 +219,76 @@ func TestResolveEnvKeyNotSentToAnotherProvider(t *testing.T) {
 		})
 	}
 }
+
+// Newer models answer 400 to a parameter older ones take: the request goes again without it.
+func TestRefusedParameterIsDropped(t *testing.T) {
+	clearEnv(t)
+	for _, c := range []struct {
+		provider, answer string
+		refuse           map[string]string // parameter -> message
+		want             []string          // parameters of the accepted request
+	}{
+		{"anthropic", `{"content":[{"type":"text","text":"ok"}]}`,
+			map[string]string{"temperature": "`temperature` is not supported on this model"}, []string{"max_tokens"}},
+		{"openai", `{"choices":[{"message":{"content":"ok"}}]}`,
+			map[string]string{
+				"max_tokens":  "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.",
+				"temperature": "Unsupported value: 'temperature' does not support 0 with this model.",
+			}, []string{"max_completion_tokens"}},
+		{"openai", `{"choices":[{"message":{"content":"ok"}}]}`, nil, []string{"max_tokens", "temperature"}},
+	} {
+		var last map[string]any
+		calls := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			last = nil
+			_ = json.NewDecoder(r.Body).Decode(&last)
+			for _, p := range []string{"max_tokens", "temperature"} {
+				if _, sent := last[p]; sent && c.refuse[p] != "" {
+					w.WriteHeader(http.StatusBadRequest)
+					io.WriteString(w, c.refuse[p])
+					return
+				}
+			}
+			io.WriteString(w, c.answer)
+		}))
+		p, err := Resolve(Config{Provider: c.provider, BaseURL: srv.URL, Model: "m", APIKey: "k"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := p.Chat(context.Background(), "S", []Message{{Role: "user", Content: "hi"}})
+		srv.Close()
+		if err != nil || out != "ok" {
+			t.Errorf("%s: %q, %v", c.provider, out, err)
+			continue
+		}
+		if calls != len(c.refuse)+1 {
+			t.Errorf("%s: %d calls, want %d", c.provider, calls, len(c.refuse)+1)
+		}
+		got := []string{}
+		for _, k := range []string{"max_completion_tokens", "max_tokens", "temperature"} {
+			if _, ok := last[k]; ok {
+				got = append(got, k)
+			}
+		}
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s: sent %v, want %v", c.provider, got, c.want)
+		}
+	}
+}
+
+// Any other 400 is final: no retry loop.
+func TestOther400IsNotRetried(t *testing.T) {
+	clearEnv(t)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, "credit balance too low")
+	}))
+	defer srv.Close()
+	p, _ := Resolve(Config{Provider: "anthropic", BaseURL: srv.URL, APIKey: "k"})
+	if _, err := p.Chat(context.Background(), "S", nil); err == nil || !strings.Contains(err.Error(), "anthropic API 400: credit") || calls != 1 {
+		t.Errorf("got %v after %d call(s)", err, calls)
+	}
+}

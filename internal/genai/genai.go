@@ -10,12 +10,16 @@
 package genai
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -140,6 +144,53 @@ func defaultModel(provider string) string {
 		return defaultOpenAIModel
 	}
 	return defaultAnthropicModel
+}
+
+// postChat sends payload and returns the body of a 2xx answer; name labels errors. Models differ in the
+// parameters they take: Claude 4.7 and later refuse `temperature`, OpenAI's reasoning models want
+// `max_completion_tokens`. A 400 that names one of those is sent again without it, so that no list of
+// models has to be kept here, and older models and local servers still get what they know.
+func postChat(ctx context.Context, client *http.Client, name, url string, header map[string]string, payload map[string]any) ([]byte, error) {
+	for {
+		body, err := json.Marshal(payload)
+		if err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("content-type", "application/json")
+		for k, v := range header {
+			req.Header.Set(k, v)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		if resp.StatusCode/100 == 2 {
+			return raw, nil
+		}
+		if resp.StatusCode != http.StatusBadRequest || !dropRefused(payload, string(raw)) {
+			return nil, fmt.Errorf("%s API %d: %s", name, resp.StatusCode, snippet(raw))
+		}
+	}
+}
+
+// dropRefused removes from payload one parameter that the error message names, and reports whether it did.
+func dropRefused(payload map[string]any, message string) bool {
+	if n, ok := payload["max_tokens"]; ok && strings.Contains(message, "max_completion_tokens") {
+		delete(payload, "max_tokens")
+		payload["max_completion_tokens"] = n
+		return true
+	}
+	if _, ok := payload["temperature"]; ok && strings.Contains(message, "temperature") {
+		delete(payload, "temperature")
+		return true
+	}
+	return false
 }
 
 func defaultHTTP() *http.Client { return &http.Client{Timeout: 120 * time.Second} }

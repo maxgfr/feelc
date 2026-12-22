@@ -1,11 +1,9 @@
 package genai
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 )
@@ -32,25 +30,9 @@ func (o *openai) Chat(ctx context.Context, system string, msgs []Message) (strin
 		"max_tokens":  4096, // bound output (parity with the Anthropic adapter); accepted by OpenAI-compatible servers
 		"messages":    all,
 	}
-	body, err := json.Marshal(payload)
+	raw, err := postChat(ctx, o.http, "openai-compatible", strings.TrimRight(base, "/")+"/v1/chat/completions", map[string]string{"authorization": "Bearer " + o.cfg.APIKey}, payload)
 	if err != nil {
 		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/v1/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("content-type", "application/json")
-	req.Header.Set("authorization", "Bearer "+o.cfg.APIKey)
-
-	resp, err := o.http.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode/100 != 2 {
-		return "", fmt.Errorf("openai-compatible API %d: %s", resp.StatusCode, snippet(raw))
 	}
 	var out struct {
 		Choices []struct {
