@@ -108,3 +108,19 @@ func TestErrorsAsStructured(t *testing.T) {
 		t.Errorf("incorrect fields: %+v", de)
 	}
 }
+
+// The JSON form left the cause out: an editor showed `input "a"`, and not what was wrong with it.
+func TestMarshalJSONCause(t *testing.T) {
+	cause := diag.New(diag.CodeInputSyntax, 0, "not supported").WithSuggestion("write this")
+	b, err := json.Marshal(diag.Wrap(diag.CodeInputSyntax, 3, `input "a"`, cause))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Message, Suggestion string }
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Message != `input "a": not supported` || got.Suggestion != "write this" {
+		t.Errorf("got %+v", got)
+	}
+}

@@ -103,18 +103,23 @@ func (e *Error) Error() string {
 	case e.Line > 0:
 		prefix = fmt.Sprintf("line %d: ", e.Line)
 	}
-	msg := e.Message
-	if e.Cause != nil {
-		msg += ": " + e.Cause.Error()
+	return prefix + e.fullMessage()
+}
+
+// fullMessage is the message with its cause, without the position.
+func (e *Error) fullMessage() string {
+	if e.Cause == nil {
+		return e.Message
 	}
-	return prefix + msg
+	return e.Message + ": " + e.Cause.Error()
 }
 
 // Unwrap exposes the cause for errors.Is / errors.As.
 func (e *Error) Unwrap() error { return e.Cause }
 
 // MarshalJSON serializes {file,line,col,code,message,suggestion} (omitempty on
-// file/col/code/suggestion; line and message always present).
+// file/col/code/suggestion; line and message always present). The message says what the text says, cause
+// included, and the suggestion can come from the cause.
 func (e *Error) MarshalJSON() ([]byte, error) {
 	type jsonErr struct {
 		File       string `json:"file,omitempty"`
@@ -124,9 +129,14 @@ func (e *Error) MarshalJSON() ([]byte, error) {
 		Message    string `json:"message"`
 		Suggestion string `json:"suggestion,omitempty"`
 	}
+	suggestion := e.Suggestion
+	var inner *Error
+	if suggestion == "" && errors.As(e.Cause, &inner) {
+		suggestion = inner.Suggestion
+	}
 	return json.Marshal(jsonErr{
 		File: e.File, Line: e.Line, Col: e.Col,
-		Code: e.Code, Message: e.Message, Suggestion: e.Suggestion,
+		Code: e.Code, Message: e.fullMessage(), Suggestion: suggestion,
 	})
 }
 
