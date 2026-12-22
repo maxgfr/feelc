@@ -1,6 +1,7 @@
 package project
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,9 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"github.com/maxgfr/feelc/internal/atomicfile"
+	"github.com/maxgfr/feelc/internal/strictjson"
 )
 
 // ErrPreconditionFailed is returned by the *IfMatch / *IfNoneMatch mutators when the caller's expected
@@ -102,7 +106,7 @@ func (w *Workspace) PutModule(name, source string) (*Project, error) {
 
 // PutModuleIfMatch replaces an existing module's source, validating that the whole project still links
 // before writing. Returns the new project on success; on failure the on-disk project and current snapshot
-// are untouched (golden rule). If ifMatch is non-empty it must equal the current module's Hash, else
+// are untouched (golden rule). If ifMatch is non-empty it must equal the current module's SourceHash, else
 // ErrPreconditionFailed — the optimistic-concurrency guard. The comparison happens inside w.mu, atomically
 // with the write, so it closes the read-then-write TOCTOU window. Empty ifMatch ⇒ last-writer-wins.
 func (w *Workspace) PutModuleIfMatch(name, source, ifMatch string) (*Project, error) {
@@ -112,13 +116,13 @@ func (w *Workspace) PutModuleIfMatch(name, source, ifMatch string) (*Project, er
 	if !ok {
 		return nil, fmt.Errorf("no such module %q (use create to add it)", name)
 	}
-	if ifMatch != "" && ifMatch != m.Hash {
-		return nil, ErrPreconditionFailed
+	if err := w.checkMatch(m, ifMatch); err != nil {
+		return nil, err
 	}
 	if err := w.validateCandidate(w.sourcesReplacing(name, source)); err != nil {
 		return nil, err
 	}
-	if err := writeFileAtomic(filepath.Join(w.dir, m.Path), []byte(source)); err != nil {
+	if err := atomicfile.Write(filepath.Join(w.dir, m.Path), []byte(source)); err != nil {
 		return nil, err
 	}
 	return w.reloadLocked()
@@ -160,16 +164,18 @@ func (w *Workspace) CreateModuleIfNoneMatch(name, source string, ifNoneMatchStar
 	// Write the module file FIRST, then the manifest, so a failure can never leave the manifest
 	// referencing a nonexistent module (which would make the whole project unloadable). Roll the file
 	// back if the manifest write then fails.
-	if err := writeFileAtomic(full, []byte(source)); err != nil {
+	if err := atomicfile.Write(full, []byte(source)); err != nil {
 		return nil, err
 	}
-	if w.hasManifest {
-		man := w.cur.toManifest()
-		man.Modules = append(man.Modules, ModuleRef{Name: name, Path: path})
-		if err := w.saveManifest(man); err != nil {
-			_ = os.Remove(full)
-			return nil, err
+	if _, err := w.editManifest(func(modules []*strictjson.Object) ([]*strictjson.Object, error) {
+		added, err := strictjson.ParseObject([]byte("{}"))
+		if err == nil {
+			err = errors.Join(added.Set("name", name), added.Set("path", path))
 		}
+		return append(modules, added), err
+	}); err != nil {
+		_ = os.Remove(full)
+		return nil, err
 	}
 	return w.reloadLocked()
 }
@@ -180,7 +186,7 @@ func (w *Workspace) DeleteModule(name string) (*Project, error) {
 }
 
 // DeleteModuleIfMatch removes a module, rejecting the delete if another module's `uses` binding depends
-// on it. If ifMatch is non-empty it must equal the module's current Hash, else ErrPreconditionFailed
+// on it. If ifMatch is non-empty it must equal the module's current SourceHash, else ErrPreconditionFailed
 // (optimistic-concurrency guard, checked under w.mu). Empty ifMatch ⇒ delete unconditionally.
 func (w *Workspace) DeleteModuleIfMatch(name, ifMatch string) (*Project, error) {
 	w.mu.Lock()
@@ -189,8 +195,8 @@ func (w *Workspace) DeleteModuleIfMatch(name, ifMatch string) (*Project, error) 
 	if !ok {
 		return nil, fmt.Errorf("no such module %q", name)
 	}
-	if ifMatch != "" && ifMatch != m.Hash {
-		return nil, ErrPreconditionFailed
+	if err := w.checkMatch(m, ifMatch); err != nil {
+		return nil, err
 	}
 	if deps := w.dependentsOf(name); len(deps) > 0 {
 		return nil, fmt.Errorf("module %q is used by %s (remove the `uses` binding first)", name, strings.Join(deps, ", "))
@@ -207,21 +213,31 @@ func (w *Workspace) DeleteModuleIfMatch(name, ifMatch string) (*Project, error) 
 	if err := w.validateCandidate(cand); err != nil {
 		return nil, err
 	}
-	if w.hasManifest {
-		man := w.cur.toManifest()
-		kept := man.Modules[:0]
-		for _, r := range man.Modules {
-			if r.Name != name {
-				kept = append(kept, r)
+	undo, err := w.editManifest(func(modules []*strictjson.Object) ([]*strictjson.Object, error) {
+		var kept []*strictjson.Object
+		for _, o := range modules {
+			var ref ModuleRef
+			text, err := o.Text()
+			if err == nil {
+				err = json.Unmarshal(text, &ref)
+			}
+			if err != nil {
+				return nil, err
+			}
+			if ref.Name != name {
+				kept = append(kept, o)
 			}
 		}
-		man.Modules = kept
-		if err := w.saveManifest(man); err != nil {
-			return nil, err
+		if len(kept) == len(modules) {
+			return nil, fmt.Errorf("%s no longer lists module %q", ManifestName, name)
 		}
+		return kept, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if err := os.Remove(filepath.Join(w.dir, m.Path)); err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return nil, errors.Join(err, undo())
 	}
 	return w.reloadLocked()
 }
@@ -338,78 +354,81 @@ func (w *Workspace) dependentsOf(name string) []string {
 	return deps
 }
 
-// saveManifest atomically writes the manifest to feelc.project.json.
-func (w *Workspace) saveManifest(man Manifest) error {
-	b, err := json.MarshalIndent(man, "", "  ")
-	if err != nil {
-		return err
+// editManifest rewrites the module list of the manifest, and nothing else: what a person wrote in the file,
+// fields that feelc does not know included, stays. It returns how to put the previous text back. A manifest
+// without a list needs no edit, its modules are the files of the directory.
+func (w *Workspace) editManifest(edit func(modules []*strictjson.Object) ([]*strictjson.Object, error)) (undo func() error, err error) {
+	path := filepath.Join(w.dir, ManifestName)
+	undo = func() error { return nil }
+	if !w.hasManifest {
+		return undo, nil
 	}
-	return writeFileAtomic(filepath.Join(w.dir, ManifestName), append(b, '\n'))
+	before, err := os.ReadFile(path)
+	if err != nil {
+		return undo, err
+	}
+	man, err := strictjson.ParseObject(before)
+	if err != nil {
+		return undo, fmt.Errorf("%s: %w", ManifestName, err)
+	}
+	var texts []json.RawMessage
+	if raw := man.Get("modules"); raw != nil {
+		if err := json.Unmarshal(raw, &texts); err != nil {
+			return undo, fmt.Errorf("%s: %w", ManifestName, err)
+		}
+	}
+	if len(texts) == 0 {
+		return undo, nil
+	}
+	modules := make([]*strictjson.Object, len(texts))
+	for i, t := range texts {
+		if modules[i], err = strictjson.ParseObject(t); err != nil {
+			return undo, fmt.Errorf("%s: %w", ManifestName, err)
+		}
+	}
+	if modules, err = edit(modules); err != nil {
+		return undo, err
+	}
+	texts = texts[:0]
+	for _, m := range modules {
+		t, err := m.Text()
+		if err != nil {
+			return undo, err
+		}
+		texts = append(texts, t)
+	}
+	if err := man.Set("modules", texts); err != nil {
+		return undo, err
+	}
+	after, err := man.Text()
+	if err != nil {
+		return undo, err
+	}
+	return func() error { return atomicfile.Write(path, before) }, atomicfile.Write(path, after)
 }
 
-// toManifest reconstructs a full manifest from the current project (its modules + scalar fields), so a
-// create/delete can rewrite feelc.project.json without losing existing entries or bindings.
-func (p *Project) toManifest() Manifest {
-	man := p.Manifest
-	man.Modules = make([]ModuleRef, 0, len(p.Modules))
-	for _, m := range p.Modules {
-		man.Modules = append(man.Modules, ModuleRef{Name: m.Name, Path: m.Path, Uses: m.Uses})
+// checkMatch compares the hash a caller read with the file as it is now, which someone may have edited
+// without going through feelc. When it was, the project is read again: the caller will ask for the new text.
+func (w *Workspace) checkMatch(m *Module, ifMatch string) error {
+	if ifMatch == "" {
+		return nil
 	}
-	return man
-}
-
-// writeFileAtomic writes data to path via a temp file + rename in the same directory (no torn writes).
-// It fsyncs the file before the rename and the directory after, so a committed edit survives a crash /
-// power loss (durability for the rule portfolio, not just atomicity).
-func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, ".feelc-*.tmp")
-	if err != nil {
-		return err
+	now, err := os.ReadFile(filepath.Join(w.dir, m.Path))
+	if err == nil && hashSource(now) == ifMatch {
+		return nil
 	}
-	tmp := f.Name()
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
+	if err != nil || !bytes.Equal(now, m.Source) {
+		if _, err := w.reloadLocked(); err != nil { // a broken file keeps the current project
+			return fmt.Errorf("%w; %s on disk cannot be loaded: %v", ErrPreconditionFailed, m.Path, err)
+		}
 	}
-	if err := f.Sync(); err != nil { // flush the contents to stable storage before the rename
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Chmod(tmp, 0o644); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	syncDir(dir) // persist the new directory entry so the rename itself is durable
-	return nil
-}
-
-// syncDir best-effort fsyncs a directory so a rename within it survives a crash. Failures are ignored:
-// some platforms/filesystems do not support opening or syncing a directory, and the rename is already
-// atomic — this only upgrades atomicity to durability where the OS allows it.
-func syncDir(dir string) {
-	d, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	_ = d.Sync()
-	_ = d.Close()
+	return ErrPreconditionFailed
 }
 
 // relevantPath reports whether a changed path is a module or manifest file (ignore temp/rename churn).
 func relevantPath(name string) bool {
 	base := filepath.Base(name)
-	if strings.HasPrefix(base, ".feelc-") {
+	if strings.HasPrefix(base, atomicfile.Prefix) {
 		return false // our own atomic-write temp files
 	}
 	return strings.HasSuffix(name, ".rules") || base == ManifestName

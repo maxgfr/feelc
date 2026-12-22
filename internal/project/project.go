@@ -68,11 +68,15 @@ type Module struct {
 	Name   string
 	Path   string // relative to the project dir
 	Source []byte
-	Model  *ir.CompiledModel
+	Model  *ir.CompiledModel // compiled from Source; Hash is its identity
 	Hash   string
 	Report *verify.Report
 	Uses   map[string]string // localInputAlias -> "module.decision" (cross-module bindings; from the manifest)
 }
+
+// SourceHash identifies the exact text of the module, comments and layout included. It is what a caller
+// sends back to say which text it edited; Hash is the same for two texts that compile to the same rules.
+func (m *Module) SourceHash() string { return hashSource(m.Source) }
 
 // Project is a loaded, linked project: the per-module units plus the single merged model the engine runs.
 type Project struct {

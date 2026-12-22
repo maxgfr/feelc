@@ -75,14 +75,16 @@ compiles **standalone**, the referenced value is declared as a normal `input`; t
 
 At link time `loan`'s `kyc_ok` input is replaced by a dependency on `kyc__passed`, so `loan__approved`
 transitively needs only the real external inputs (`kyc__score`, `loan__amount`). The dot lives only in the
-JSON manifest, never in a `.rules` cell. Dangling bindings and cross-module dependency cycles are rejected
-at load.
+JSON manifest, never in a `.rules` cell. Dangling bindings, cross-module dependency cycles and an input declared
+with another type than the decision it is bound to are rejected at load.
 
 ## Verification & health
 
 Each module is verified on load. `GET /v1/project/health` aggregates the findings into a report — per
 module gap / conflict / dead-rule counts, an overall status (`clean` / `warnings` / `blocked`), and
-cross-module advisories (e.g. the same input name declared independently in two modules). The cross-module
+cross-module advisories: the same input name declared independently in two modules, or a bound input whose
+declared domain the other decision may leave (`assumed-domain`: the module was proven for that domain only,
+so the status is at least `warnings`). The cross-module
 decision graph is at `GET /v1/project/graph`.
 
 ## Editing & persistence (with `--ui --allow-edit`)
@@ -95,12 +97,15 @@ directory, and every mutation follows the **golden rule**: the whole project is 
 first, and only written + swapped if it links — an invalid edit is rejected and the live project is kept.
 `--watch` additionally hot-reloads external file changes (independently of `--allow-edit`).
 
-**Optimistic concurrency.** Each module read carries an `ETag` (its content hash). To avoid silently
+**Optimistic concurrency.** Each module read carries an `ETag`, the hash of its exact text (comments included). To avoid silently
 overwriting a concurrent edit (a human and an AI agent editing the same module), a write can echo it back:
 `PUT`/`DELETE` with `If-Match: "<hash>"` is rejected with `412 Precondition Failed` if the module changed
-since you read it; `POST` with `If-None-Match: *` is rejected if the name already exists. The check is
+since you read it, through feelc or in the file itself; `POST` with `If-None-Match: *` is rejected if the name already exists. The check is
 performed atomically under the workspace lock. Omitting the header keeps the default last-writer-wins, so
-existing clients are unaffected.
+existing clients are unaffected. The editor of the UI always sends it.
+
+A save keeps the permissions of the file, and adding or removing a module edits only the `modules` list of the
+manifest: the fields feelc does not know stay.
 
 > **Safe by default.** The write endpoints are off unless `--allow-edit` is passed, request bodies are size
 > capped, and the service has no authentication — so `--allow-edit` (like `--ui`) is for a **trusted /

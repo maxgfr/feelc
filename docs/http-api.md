@@ -16,7 +16,8 @@
   and the static files of `--ui` requires `Authorization: Bearer <tok>` (`401` otherwise); with `serve --rate-limit`, requests are capped
   per client IP (`429` over budget). Every response carries an `X-Request-ID` (echoing a supplied one).
 - **ETag / optimistic concurrency**: `GET /v1/model`, `GET /v1/project` and `GET /v1/modules/{name}/source`
-  return an `ETag` (the content hash). A module write may send it back to detect a concurrent edit instead
+  return an `ETag`. For a module it is the hash of its exact text, comments included, also given as `etag` in
+  the module lists (`hash` is the hash of the compiled rules). A module write may send it back to detect a concurrent edit instead
   of clobbering it: `PUT`/`DELETE /v1/modules/...` with `If-Match: "<hash>"` returns **`412`** if the module
   changed meanwhile (and echoes the new `ETag` on success); `POST /v1/modules` with `If-None-Match: *`
   returns **`412`** if the module already exists. Omitting the header keeps the default last-writer-wins.
@@ -45,7 +46,7 @@ web editor / playground use them. Compilation is memoized by source hash.
 |---|---|---|
 | `POST /v1/verify` | raw `.rules` | `{hash, report, blockers}` |
 | `POST /v1/run` | `{rules, decision, input, explain?, full?}` | `{decision, output, trace?}` |
-| `POST /v1/check` | `{rules, claims}` | `{report, blockers}` |
+| `POST /v1/check` | `{rules, claims}` | `{report, blockers}`; `400` if `claims` is missing, empty or holds an unknown field |
 | `POST /v1/graph` | raw `.rules` | `{mermaid, dot, graph, findings, blockers}` |
 | `POST /v1/trace` | raw `.rules` | source↔rule traceability + coverage |
 | `POST /v1/required` | `{rules, decision}` | `{decision, inputs}` (question-flow) |

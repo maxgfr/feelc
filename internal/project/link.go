@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/maxgfr/feelc/internal/ir"
+	"github.com/maxgfr/feelc/internal/typecheck"
 )
 
 // link.go implements the namespaced MERGE: every module is qualified under `module__` and the modules
@@ -65,6 +66,13 @@ func buildLinkPlan(mods []*Module) (*linkPlan, error) {
 			}
 			if _, ok := other.Model.Decision(tdec); !ok {
 				return nil, fmt.Errorf("module %q: alias %q -> module %q has no decision %q", m.Name, alias, tmod, tdec)
+			}
+			// The module was checked and proven with the declared type of the alias: another one matches nothing.
+			want := typecheck.Of(m.Model.Inputs[alias])
+			if got, err := typecheck.New(other.Model).Decision(tdec); err != nil {
+				return nil, fmt.Errorf("module %q: %w", tmod, err)
+			} else if got != want && got != typecheck.Null {
+				return nil, fmt.Errorf("module %q: input %q is declared %s, but %s gives a %s", m.Name, alias, want, target, got)
 			}
 			aliases[alias] = qualified(tmod, tdec)
 			boundSet[alias] = true

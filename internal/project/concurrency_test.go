@@ -21,7 +21,7 @@ func TestPutModuleIfMatch(t *testing.T) {
 	if !ok {
 		t.Fatal("module a missing")
 	}
-	cur := m.Hash
+	cur := m.SourceHash()
 	edit := "model \"a\" {}\ninput age : number in [0..120]\ndecision adult : boolean = age >= 21\n"
 
 	// Stale If-Match → ErrPreconditionFailed, on-disk file unchanged (golden rule still holds).
@@ -38,7 +38,7 @@ func TestPutModuleIfMatch(t *testing.T) {
 		t.Fatalf("matching If-Match: %v", err)
 	}
 	nm, _ := p.Module("a")
-	if nm.Hash == cur {
+	if nm.SourceHash() == cur {
 		t.Error("module hash should change after a successful edit")
 	}
 
@@ -82,7 +82,7 @@ func TestDeleteModuleIfMatch(t *testing.T) {
 		t.Error("module b must survive a stale-If-Match delete")
 	}
 	// Matching If-Match → deleted.
-	p, err := ws.DeleteModuleIfMatch("b", m.Hash)
+	p, err := ws.DeleteModuleIfMatch("b", m.SourceHash())
 	if err != nil {
 		t.Fatalf("matching If-Match delete: %v", err)
 	}

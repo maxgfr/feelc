@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/maxgfr/feelc/internal/ir"
 	"github.com/maxgfr/feelc/internal/verify"
 )
 
@@ -80,6 +81,10 @@ func (p *Project) Health() *ProjectReport {
 		rep.Totals.Decisions += mh.Decisions
 	}
 	rep.CrossModule = p.crossModuleAdvisories()
+	if assumed := p.assumedDomains(); len(assumed) > 0 {
+		anyWarning = true // the proof of these modules holds on a condition
+		rep.CrossModule = append(rep.CrossModule, assumed...)
+	}
 	switch {
 	case rep.Totals.Blockers > 0:
 		rep.Status = "blocked"
@@ -89,6 +94,53 @@ func (p *Project) Health() *ProjectReport {
 		rep.Status = "clean" // no findings, or info-level only (e.g. unreachable-default)
 	}
 	return rep
+}
+
+// assumedDomains lists the bound inputs whose declared domain is not established: the module is proven for
+// the values of that domain, and the decision it is bound to may give others. Only the outputs of a table
+// are known in advance.
+func (p *Project) assumedDomains() []Advisory {
+	var out []Advisory
+	for _, m := range p.Modules {
+		for alias, target := range m.Uses {
+			dom := m.Model.Domains[alias]
+			if dom.Kind == ir.DomNone {
+				continue
+			}
+			tmod, tdec, err := splitRef(target)
+			if err != nil {
+				continue // link refused it
+			}
+			other, ok := p.Module(tmod)
+			if !ok {
+				continue
+			}
+			if d, ok := other.Model.Decision(tdec); ok && outputsWithin(d, dom) {
+				continue
+			}
+			out = append(out, Advisory{
+				Kind:    "assumed-domain",
+				Message: fmt.Sprintf("module %q is verified for the declared domain of its input %q, but %s may give another value", m.Name, alias, target),
+				Modules: []string{m.Name, tmod},
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Message < out[j].Message })
+	return out
+}
+
+// outputsWithin reports whether every result of a single-output table is in dom.
+func outputsWithin(d *ir.Decision, dom ir.Domain) bool {
+	t := d.Table
+	if t == nil || t.Agg != ir.AggNone || len(t.Outputs) != 1 {
+		return false
+	}
+	for _, r := range t.Rules {
+		if !verify.InDomain(dom, r.Outputs[0]) {
+			return false
+		}
+	}
+	return t.Default == nil || verify.InDomain(dom, t.Default[0])
 }
 
 // crossModuleAdvisories flags input names declared independently in more than one module: after the

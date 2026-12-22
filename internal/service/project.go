@@ -84,9 +84,10 @@ func (s *Server) handleModuleSource(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such module: "+r.PathValue("name"))
 		return
 	}
-	// The module's content hash is its ETag: a subsequent PUT/DELETE can send it as If-Match to detect a
-	// concurrent edit (optimistic concurrency) instead of silently clobbering someone else's change.
-	w.Header().Set("ETag", strconv.Quote(m.Hash))
+	// The hash of the text is its ETag: a subsequent PUT/DELETE can send it as If-Match to detect a
+	// concurrent edit (optimistic concurrency) instead of silently clobbering someone else's change. The
+	// hash of the compiled model would not do: a comment does not change it.
+	w.Header().Set("ETag", strconv.Quote(m.SourceHash()))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(m.Source)
@@ -242,6 +243,7 @@ func (s *Server) handlePutModule(w http.ResponseWriter, r *http.Request) {
 	p, err := s.ws.PutModuleIfMatch(name, string(src), stripETagQuotes(r.Header.Get("If-Match")))
 	if err != nil {
 		if errors.Is(err, project.ErrPreconditionFailed) {
+			s.PublishProject(s.ws.Current())                        // it may have just been read again from disk
 			writeErr(w, http.StatusPreconditionFailed, err.Error()) // 412: stale If-Match (concurrent edit)
 			return
 		}
@@ -298,6 +300,7 @@ func (s *Server) handleDeleteModule(w http.ResponseWriter, r *http.Request) {
 	p, err := s.ws.DeleteModuleIfMatch(r.PathValue("name"), stripETagQuotes(r.Header.Get("If-Match")))
 	if err != nil {
 		if errors.Is(err, project.ErrPreconditionFailed) {
+			s.PublishProject(s.ws.Current())
 			writeErr(w, http.StatusPreconditionFailed, err.Error()) // 412: stale If-Match (concurrent edit)
 			return
 		}
@@ -317,11 +320,11 @@ func stripETagQuotes(s string) string {
 	return strings.Trim(s, `"`)
 }
 
-// setModuleETag echoes the post-mutation ETag (the module's new content hash) so the client can chain its
+// setModuleETag echoes the post-mutation ETag (the hash of the module's new text) so the client can chain its
 // next edit's If-Match without an extra GET. No-op if the module is absent (e.g. it was just deleted).
 func setModuleETag(w http.ResponseWriter, p *project.Project, name string) {
 	if m, ok := p.Module(name); ok {
-		w.Header().Set("ETag", strconv.Quote(m.Hash))
+		w.Header().Set("ETag", strconv.Quote(m.SourceHash()))
 	}
 }
 
@@ -349,6 +352,7 @@ func moduleSummaries(p *project.Project) []map[string]any {
 			"name":      m.Name,
 			"path":      m.Path,
 			"hash":      m.Hash,
+			"etag":      m.SourceHash(), // to send back as If-Match
 			"blockers":  blockers,
 			"decisions": len(m.Model.Decisions),
 		}

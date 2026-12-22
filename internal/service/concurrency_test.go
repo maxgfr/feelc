@@ -218,3 +218,43 @@ func TestRollbackBlockedInProjectMode(t *testing.T) {
 		t.Fatalf("rollback in project mode: got %d, want 404", rec.Code)
 	}
 }
+
+// Two texts that compile to the same rules are still two texts: the older one must not be saved over a
+// comment. The list of modules gives the same tag as the text.
+func TestModuleETagCoversTheText(t *testing.T) {
+	h := writableProject(t)
+	const src = "model \"a\" {}\ninput age : number in [0..120]\ndecision adult : boolean = age >= 18\n"
+	send := func(method, path, body, etag string) *httptest.ResponseRecorder {
+		req := localRequest(method, path, strings.NewReader(body))
+		if etag != "" {
+			req.Header.Set("If-Match", etag)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	opened := send("GET", "/v1/modules/a/source", "", "").Header().Get("ETag")
+	commented := send("PUT", "/v1/modules/a/source", src+"# keep me\n", opened)
+	if commented.Code != 200 || commented.Header().Get("ETag") == opened {
+		t.Fatalf("%d, tag %s after %s", commented.Code, commented.Header().Get("ETag"), opened)
+	}
+	for _, method := range []string{"PUT", "DELETE"} {
+		path := "/v1/modules/a"
+		if method == "PUT" {
+			path += "/source"
+		}
+		if rec := send(method, path, src, opened); rec.Code != 412 {
+			t.Errorf("%s with the tag of an older text: %d %s", method, rec.Code, rec.Body)
+		}
+	}
+	now := send("GET", "/v1/modules/a/source", "", "")
+	if !strings.Contains(now.Body.String(), "# keep me") {
+		t.Errorf("the comment is lost: %s", now.Body)
+	}
+	var list struct {
+		Modules []struct{ Name, ETag string }
+	}
+	if err := json.Unmarshal(send("GET", "/v1/project", "", "").Body.Bytes(), &list); err != nil || len(list.Modules) != 2 || `"`+list.Modules[0].ETag+`"` != now.Header().Get("ETag") {
+		t.Errorf("%+v %v, want the tag %s", list, err, now.Header().Get("ETag"))
+	}
+}
