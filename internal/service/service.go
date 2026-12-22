@@ -757,14 +757,17 @@ func (s *Server) handleVerifyCandidate(w http.ResponseWriter, r *http.Request) {
 // JSON body = { "rules": "<source>", "claims": [ ... ] }.
 func (s *Server) handleCheckCandidate(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
-	dec := json.NewDecoder(r.Body)
-	dec.UseNumber() // exactness of numbers expected in the claims
 	var doc struct {
-		Rules  string        `json:"rules"`
-		Claims []check.Claim `json:"claims"`
+		Rules  string            `json:"rules"`
+		Claims []json.RawMessage `json:"claims"`
 	}
-	if err := dec.Decode(&doc); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&doc); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return
+	}
+	claims, err := check.ParseClaims(doc.Claims)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	cm, _, _, err := s.cache.Compile([]byte(doc.Rules))
@@ -772,7 +775,7 @@ func (s *Server) handleCheckCandidate(w http.ResponseWriter, r *http.Request) {
 		writeCompileErr(w, err)
 		return
 	}
-	rep := check.Check(cm, doc.Claims)
+	rep := check.Check(cm, claims)
 	writeJSON(w, http.StatusOK, map[string]any{"report": rep, "blockers": rep.Blockers()})
 }
 

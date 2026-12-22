@@ -180,3 +180,28 @@ func TestIngestMaxRounds(t *testing.T) {
 		t.Errorf("expected exactly 2 rounds/calls, got rounds=%d calls=%d", len(resp.Rounds), calls)
 	}
 }
+
+// The expected numbers of the claims reach the check exactly, and a claim that cannot be read is refused.
+func TestIngestClaims(t *testing.T) {
+	clearLLMEnv(t)
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, openaiReply(fence+"rules\nmodel \"m\" {}\ninput n : number\ndecision d : number = n\n"+fence))
+	}))
+	defer stub.Close()
+	send := func(claims string) *httptest.ResponseRecorder {
+		body := `{"source":"d is n","maxRounds":1,"claims":` + claims + `,"llm":{"provider":"openai","model":"x","apiKey":"k","baseURL":"` + stub.URL + `"}}`
+		rec := httptest.NewRecorder()
+		emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/ingest", strings.NewReader(body)))
+		return rec
+	}
+	if rec := send(`[{"decision":"d","input":{"n":9007199254740993},"expect":9007199254740993}]`); rec.Code != 200 ||
+		!strings.Contains(rec.Body.String(), `"converged":true`) || strings.Contains(rec.Body.String(), "9007199254740992") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := send(`[{"decision":"d","input":{"n":1},"expected":1}]`); rec.Code != 400 {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := send(`[]`); rec.Code != 200 {
+		t.Errorf("claims are optional here: %d %s", rec.Code, rec.Body)
+	}
+}

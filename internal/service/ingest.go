@@ -58,10 +58,10 @@ type ingestResult struct {
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 	var req struct {
-		Source    string        `json:"source"`
-		Claims    []check.Claim `json:"claims"`
-		MaxRounds int           `json:"maxRounds"`
-		LLM       genai.Config  `json:"llm"`
+		Source    string            `json:"source"`
+		Claims    []json.RawMessage `json:"claims"` // optional here
+		MaxRounds int               `json:"maxRounds"`
+		LLM       genai.Config      `json:"llm"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
@@ -70,6 +70,14 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.Source) == "" {
 		writeErr(w, http.StatusBadRequest, "`source` required")
 		return
+	}
+	var claims []check.Claim
+	if len(req.Claims) > 0 {
+		var err error
+		if claims, err = check.ParseClaims(req.Claims); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	prov, err := genai.Resolve(req.LLM)
 	if errors.Is(err, genai.ErrNotConfigured) {
@@ -82,7 +90,7 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
 	defer cancel()
-	res, err := runIngestLoop(ctx, prov, req.Source, req.Claims, req.MaxRounds)
+	res, err := runIngestLoop(ctx, prov, req.Source, claims, req.MaxRounds)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return

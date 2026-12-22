@@ -231,13 +231,11 @@ func decodeClaims(v any) ([]check.Claim, error) {
 	if err != nil {
 		return nil, err
 	}
-	var claims []check.Claim
-	dec := json.NewDecoder(strings.NewReader(string(b)))
-	dec.UseNumber()
-	if err := dec.Decode(&claims); err != nil {
+	var texts []json.RawMessage
+	if err := json.Unmarshal(b, &texts); err != nil {
 		return nil, fmt.Errorf("invalid claims: %w", err)
 	}
-	return claims, nil
+	return check.ParseClaims(texts)
 }
 
 // Serve runs the MCP server loop over in/out until EOF. Each line is one JSON-RPC message.

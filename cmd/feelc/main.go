@@ -40,6 +40,7 @@ import (
 	"github.com/maxgfr/feelc/internal/project"
 	"github.com/maxgfr/feelc/internal/registry"
 	"github.com/maxgfr/feelc/internal/service"
+	"github.com/maxgfr/feelc/internal/strictjson"
 	"github.com/maxgfr/feelc/internal/tck"
 	"github.com/maxgfr/feelc/internal/trace"
 	"github.com/maxgfr/feelc/internal/verify"
@@ -401,17 +402,13 @@ func cmdCheck(args []string) error {
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(bytes.NewReader(cf))
-	dec.UseNumber() // exactness of expected numbers
-	var doc struct {
-		Claims []check.Claim `json:"claims"`
+	claims, err := check.ParseFile(cf)
+	if err != nil {
+		return fmt.Errorf("%s: %w", *claimsPath, err)
 	}
-	if err := dec.Decode(&doc); err != nil {
-		return fmt.Errorf("invalid claims: %w", err)
-	}
-	rep := check.Check(cm, doc.Claims)
+	rep := check.Check(cm, claims)
 	extra := map[string]any{} // once per name, not once per claim
-	for _, c := range doc.Claims {
+	for _, c := range claims {
 		for name := range c.Input {
 			extra[name] = nil
 		}
@@ -1244,15 +1241,11 @@ func renderTrace(tr *explain.Trace) {
 	}
 }
 
-// decodeInputs reads the input JSON preserving number exactness (UseNumber).
+// decodeInputs reads the input JSON: exact numbers, and no input given twice.
 func decodeInputs(s string) (map[string]any, error) {
-	dec := json.NewDecoder(bytes.NewReader([]byte(s)))
-	dec.UseNumber()
 	var m map[string]any
-	if err := dec.Decode(&m); err != nil {
-		return nil, err
-	}
-	return m, nil
+	err := strictjson.Unmarshal([]byte(s), &m)
+	return m, err
 }
 
 // display renders an output value in a readable/serializable form.

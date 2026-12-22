@@ -149,3 +149,17 @@ func TestErrors(t *testing.T) {
 		t.Errorf("unknown tool should return a JSON-RPC error")
 	}
 }
+
+func TestCheckRefusesMissingClaims(t *testing.T) {
+	const rules = "model \"m\" {}\ninput n : number\ndecision d : number = n"
+	resps := runServer(t,
+		callReq(1, "feelc_check", map[string]any{"rules": rules}),
+		callReq(2, "feelc_check", map[string]any{"rules": rules, "claims": []any{}}),
+		callReq(3, "feelc_check", map[string]any{"rules": rules, "claims": []any{map[string]any{"decision": "d", "expected": 1}}}),
+	)
+	for i, r := range resps {
+		if res, _ := r["result"].(map[string]any); res["isError"] != true || !strings.Contains(fmt.Sprint(res["content"]), "invalid claims") {
+			t.Errorf("call %d: %v", i+1, r)
+		}
+	}
+}

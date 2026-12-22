@@ -233,19 +233,21 @@ func requiredFor(cm *ir.CompiledModel, decision string) (any, error) {
 // checkFn: {rules,claims} -> {report,blockers}. Mirrors POST /v1/check.
 func checkFn(args []js.Value) (any, error) {
 	var doc struct {
-		Rules  string        `json:"rules"`
-		Claims []check.Claim `json:"claims"`
+		Rules  string            `json:"rules"`
+		Claims []json.RawMessage `json:"claims"`
 	}
-	dec := json.NewDecoder(strings.NewReader(argStr(args, 0)))
-	dec.UseNumber()
-	if err := dec.Decode(&doc); err != nil {
+	if err := json.Unmarshal([]byte(argStr(args, 0)), &doc); err != nil {
+		return nil, err
+	}
+	claims, err := check.ParseClaims(doc.Claims)
+	if err != nil {
 		return nil, err
 	}
 	cm, _, _, err := loader.Compile([]byte(doc.Rules))
 	if err != nil {
 		return nil, err
 	}
-	rep := check.Check(cm, doc.Claims)
+	rep := check.Check(cm, claims)
 	return map[string]any{"report": rep, "blockers": rep.Blockers()}, nil
 }
 

@@ -24,7 +24,7 @@ on a compile error (see [error schema](error-schema.md)).
 | Command | Flags | Notes |
 |---|---|---|
 | `feelc verify` | `--rules <f>` · `--json` | Completeness / conflicts / dead rules / subsumption, with counterexamples. **Exit≠0 if any blocker.** |
-| `feelc check` | `--rules <f>` · `--claims <claims.json>` · `--json` | Semantic gate: NL claims vs engine verdicts. **Exit≠0 if any claim is unsupported.** |
+| `feelc check` | `--rules <f>` · `--claims <claims.json>` · `--json` | Semantic gate: NL claims vs engine verdicts. The file is `{"claims": [{"decision", "input", "expect", "desc"?}]}`. **Exit≠0 if any claim is unsupported**, or if the file has no claim or a field that is not one of these. |
 | `feelc tck` | `--suite <dir>` · `--json` · `--min <pct>` | DMN TCK conformance run. **Exit≠0 on any failure, or below `--min`.** |
 
 ## Interop & docs
@@ -32,7 +32,7 @@ on a compile error (see [error schema](error-schema.md)).
 | Command | Flags | Notes |
 |---|---|---|
 | `feelc import` | `--in <model.dmn>` · `-o <out.rules>` | DMN 1.3 XML → `.rules` (warnings on stderr). |
-| `feelc export` | `--rules <f.rules>` · `-o <out.dmn>` | `.rules` → DMN 1.3 XML. |
+| `feelc export` | `--rules <f.rules>` · `-o <out.dmn>` | `.rules` → DMN 1.3 XML. A `priority:` line becomes `<outputValues>`; what DMN cannot hold is a warning on stderr. |
 | `feelc graph` | `--rules <f>` · `--format mermaid\|dot\|json` (default `mermaid`) · `-o <file>` | Decision-requirements graph with findings overlaid. |
 | `feelc docs` | `--rules <f>` · `-o <DOC.md>` · `--trace` · `--spec <file>` (implies `--trace`) | Markdown reference (inputs/decisions/Mermaid graph), optional source↔rule traceability. |
 

@@ -217,3 +217,26 @@ decision d : string {
 		t.Errorf("got %v, expected \"exact\" (precision loss = input passed through float64)", got)
 	}
 }
+
+// feelc check on a file without a claim it can read: exit code 0 and "verdicts": null.
+func TestCheckRefusesAClaimsFileItCannotRead(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "claims.json")
+	for _, text := range []string{`{"claim":[{"decision":"eligibility","input":{"score":600},"expect":"approved"}]}`, `{"claims":[]}`, `{}`} {
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		out := captureStdout(t, func() { err = cmdCheck([]string{"--rules", "testdata/mini.rules", "--claims", p, "--json"}) })
+		if err == nil || !strings.Contains(err.Error(), "invalid claims") {
+			t.Errorf("%s: %v\n%s", text, err, out)
+		}
+	}
+}
+
+func TestDecodeInputsRefusesTwoValues(t *testing.T) {
+	for _, text := range []string{`{"age":17,"age":18}`, `{"age":17} {"age":18}`} {
+		if in, err := decodeInputs(text); err == nil {
+			t.Errorf("%s: %v", text, in)
+		}
+	}
+}

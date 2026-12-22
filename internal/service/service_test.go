@@ -175,6 +175,19 @@ func TestServiceCheckCandidate(t *testing.T) {
 	}
 }
 
+// A request without a claim it can read has nothing to say about the rules: it used to answer 0 blockers.
+func TestServiceCheckRefusesMissingClaims(t *testing.T) {
+	h := creditHandler(t)
+	const rules = `"rules":"model \"m\" {}\ninput n : number\ndecision d : number = n"`
+	for _, claims := range []string{`"claim":[{"decision":"d","input":{"n":1},"expect":2}]`, `"claims":[]`, `"claims":[{"decision":"d","input":{"n":1},"expected":2}]`} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, localRequest("POST", "/v1/check", strings.NewReader("{"+rules+","+claims+"}")))
+		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "invalid claims") {
+			t.Errorf("%s: %d %s", claims, rec.Code, rec.Body)
+		}
+	}
+}
+
 // GET /v1/source returns the source of the current model (if stored).
 func TestServiceSource(t *testing.T) {
 	src := "model \"m\" {}\ninput n : number\ndecision d : number = n\n"
