@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	feel "github.com/pbinitiative/feel"
+
 	"github.com/maxgfr/feelc/internal/model"
 )
 
@@ -13,7 +15,9 @@ import (
 //   - input domains (`in [..]`, `>= 0`): outside the DMN decisionTable;
 //   - `priority:` list: DMN PRIORITY relies on the order of output values, not expressed here;
 //   - BKM: inlined at compile time, not mapped to a DMN businessKnowledgeModel;
-//   - `default` line: emitted as an "all any" rule (DMN has no default keyword).
+//   - `default` line: emitted as an "all any" rule (DMN has no default keyword);
+//   - `applicable if`: DMN has no non-applicable value, null stands for it;
+//   - units, and the bounded-quantifier sugar.
 func Export(m *model.Model) ([]byte, []string, error) {
 	var warns []string
 	var b strings.Builder
@@ -24,6 +28,9 @@ func Export(m *model.Model) ([]byte, []string, error) {
 		fmt.Fprintf(&b, "  <inputData name=%s><variable typeRef=%s/></inputData>\n", xmlAttr(in.Name), xmlAttr(string(in.Type)))
 		if in.Domain != "" {
 			warns = append(warns, fmt.Sprintf("input %q: domain %q not exported (outside the DMN decisionTable)", in.Name, in.Domain))
+		}
+		if in.Unit != "" {
+			warns = append(warns, fmt.Sprintf("input %q: unit %q not exported (no DMN mapping)", in.Name, in.Unit))
 		}
 	}
 	for _, bkm := range m.BKMs {
@@ -37,10 +44,21 @@ func Export(m *model.Model) ([]byte, []string, error) {
 }
 
 func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warns *[]string) {
-	if d.Expr != nil {
+	text := ""
+	switch {
+	case d.Expr != nil:
+		text = exprText(d, warns)
+	case d.Bracket != "":
+		var ok bool
+		if text, ok = bracketText(d); !ok {
+			*warns = append(*warns, fmt.Sprintf("decision %q: bracket not exported (a tranche is not `[lo..hi) => rate` or `>= lo => rate`)", d.Name))
+			return
+		}
+	}
+	if text != "" {
 		fmt.Fprintf(b, "  <decision name=%s>\n", xmlAttr(d.Name))
 		fmt.Fprintf(b, "    <variable typeRef=%s/>\n", xmlAttr(d.TypeName))
-		fmt.Fprintf(b, "    <literalExpression><text>%s</text></literalExpression>\n", xmlEsc(d.Expr.Src))
+		fmt.Fprintf(b, "    <literalExpression><text>%s</text></literalExpression>\n", xmlEsc(text))
 		b.WriteString("  </decision>\n")
 		return
 	}
@@ -79,12 +97,12 @@ func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warn
 		for j := 0; j < len(d.Needs); j++ {
 			cell := "" // `default` or absent column -> empty DMN entry (= any)
 			if !r.IsDefault && j < len(r.Conds) && !r.Conds[j].Dash {
-				cell = r.Conds[j].Src
+				cell = cellText(r.Conds[j])
 			}
 			fmt.Fprintf(b, "        <inputEntry><text>%s</text></inputEntry>\n", xmlEsc(cell))
 		}
 		for _, o := range r.Outputs {
-			fmt.Fprintf(b, "        <outputEntry><text>%s</text></outputEntry>\n", xmlEsc(o.Src))
+			fmt.Fprintf(b, "        <outputEntry><text>%s</text></outputEntry>\n", xmlEsc(cellText(o)))
 		}
 		b.WriteString("      </rule>\n")
 	}
@@ -92,12 +110,79 @@ func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warn
 	b.WriteString("  </decision>\n")
 }
 
+// cellText is the FEEL text of a cell: `30%` is feelc syntax for 0.3.
+func cellText(c model.Cell) string {
+	if n, ok := c.Node.(*feel.NumberNode); ok && strings.HasSuffix(c.Src, "%") {
+		return n.Value
+	}
+	return c.Src
+}
+
+// exprText is the FEEL text of an expression decision, its applicability condition included.
+func exprText(d model.Decision, warns *[]string) string {
+	text := cellText(*d.Expr)
+	if strings.HasPrefix(text, "every of ") || strings.HasPrefix(text, "some of ") {
+		*warns = append(*warns, fmt.Sprintf("decision %q: %q is feelc syntax, not standard FEEL — rewrite it for another engine", d.Name, text))
+	}
+	if d.Applicable == nil {
+		return text
+	}
+	*warns = append(*warns, fmt.Sprintf("decision %q: `applicable if` exported with null for non-applicable — a sum that skips it in feelc is null in DMN, and feelc itself does not read null back", d.Name))
+	yes, no := text, "null"
+	if d.ApplicableNeg {
+		yes, no = no, yes
+	}
+	return fmt.Sprintf("if %s then %s else %s", d.Applicable.Src, yes, no)
+}
+
+// bracketText is the arithmetic a `bracket:` decision stands for (compiler.compileBracket computes the
+// same): the sum over the tranches of the part of the input inside the tranche times its rate.
+func bracketText(d model.Decision) (string, bool) {
+	num := func(n feel.Node) (string, bool) {
+		v, ok := n.(*feel.NumberNode)
+		if !ok {
+			return "", false
+		}
+		return v.Value, true
+	}
+	parts := make([]string, 0, len(d.Rules))
+	for _, r := range d.Rules {
+		if len(r.Conds) != 1 || len(r.Outputs) != 1 {
+			return "", false
+		}
+		rate, ok := num(r.Outputs[0].Node)
+		if !ok {
+			return "", false
+		}
+		var lo, inside string
+		switch n := r.Conds[0].Node.(type) {
+		case *feel.RangeNode:
+			l, okLo := num(n.Start)
+			hi, okHi := num(n.End)
+			if !okLo || !okHi {
+				return "", false
+			}
+			lo, inside = l, fmt.Sprintf("if %s >= %s then %s - %s else %s - %s", d.Bracket, hi, hi, l, d.Bracket, l)
+		case *feel.Binop:
+			l, okLo := num(n.Right)
+			if !okLo || (n.Op != ">=" && n.Op != ">") {
+				return "", false
+			}
+			lo, inside = l, fmt.Sprintf("%s - %s", d.Bracket, l)
+		default:
+			return "", false
+		}
+		parts = append(parts, fmt.Sprintf("(if %s <= %s then 0 else %s) * %s", d.Bracket, lo, inside, rate))
+	}
+	return strings.Join(parts, " + "), len(parts) > 0
+}
+
 type outCol struct{ name, typ string }
 
 // outputCols infers the output columns: scalar -> 1 (name = decision); context -> fields.
 func outputCols(m *model.Model, d model.Decision) []outCol {
 	switch model.Type(d.TypeName) {
-	case model.TypeNumber, model.TypeString, model.TypeBool:
+	case model.TypeNumber, model.TypeString, model.TypeBool, model.TypeDate, model.TypeDuration:
 		return []outCol{{name: d.Name, typ: d.TypeName}}
 	}
 	if td, ok := m.Type(d.TypeName); ok {
@@ -120,7 +205,7 @@ func inputType(m *model.Model, name string) string {
 	for _, d := range m.Decisions {
 		if d.Name == name && model.Type(d.TypeName) != "" {
 			switch model.Type(d.TypeName) {
-			case model.TypeNumber, model.TypeString, model.TypeBool:
+			case model.TypeNumber, model.TypeString, model.TypeBool, model.TypeDate, model.TypeDuration:
 				return d.TypeName
 			}
 		}
