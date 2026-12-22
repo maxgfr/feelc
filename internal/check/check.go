@@ -89,6 +89,9 @@ func equalValue(expect, got any) bool {
 		g, ok := got.(bool)
 		return ok && g == e
 	case string:
+		if na, ok := got.(ir.NotApplicable); ok {
+			return e == na.String() // how run and the API render it, the only way to expect it
+		}
 		g, ok := got.(string)
 		return ok && g == e
 	case json.Number:

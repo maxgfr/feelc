@@ -8,6 +8,7 @@ import (
 	"github.com/maxgfr/feelc/internal/compiler"
 	"github.com/maxgfr/feelc/internal/dsl"
 	"github.com/maxgfr/feelc/internal/ir"
+	"github.com/maxgfr/feelc/internal/loader"
 )
 
 func creditModel(t *testing.T) *ir.CompiledModel {
@@ -59,5 +60,19 @@ func TestCheckOracle(t *testing.T) {
 	}
 	if rep.Blockers() != 1 {
 		t.Errorf("blockers = %d, expected 1", rep.Blockers())
+	}
+}
+
+// A claim can expect the non-applicable result, written as `run` prints it.
+func TestClaimOnNonApplicable(t *testing.T) {
+	cm, _, _, err := loader.Compile([]byte("model \"m\" {}\ninput a : number\ndecision d : number {\n  = 1\n  applicable if a > 5\n}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for expect, want := range map[any]check.Status{"non-applicable": check.Supported, "other": check.Contradicted, nil: check.Contradicted} {
+		rep := check.Check(cm, []check.Claim{{Decision: "d", Input: map[string]any{"a": 1}, Expect: expect}})
+		if got := rep.Verdicts[0].Status; got != want {
+			t.Errorf("expect %v: %s, want %s", expect, got, want)
+		}
 	}
 }
