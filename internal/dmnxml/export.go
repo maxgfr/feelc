@@ -14,7 +14,6 @@ import (
 // from the verbatim source strings (Cell.Src, Expr.Src). Returns warnings for everything
 // the DMN standard does NOT capture (never conform silently):
 //   - input domains (`in [..]`, `>= 0`): outside the DMN decisionTable;
-//   - `priority:` list: DMN PRIORITY relies on the order of output values, not expressed here;
 //   - BKM: inlined at compile time, not mapped to a DMN businessKnowledgeModel;
 //   - `default` line: emitted as an "all any" rule (DMN has no default keyword);
 //   - `applicable if`: DMN has no non-applicable value, null stands for it;
@@ -44,6 +43,9 @@ func Export(m *model.Model) ([]byte, []string, error) {
 		warns = append(warns, fmt.Sprintf("BKM %q not exported (inlined at compile time, no DMN mapping)", bkm.Name))
 	}
 	for _, d := range m.Decisions {
+		if d.Unit != "" {
+			warns = append(warns, fmt.Sprintf("decision %q: unit %q not exported (no DMN mapping)", d.Name, d.Unit))
+		}
 		writeDecisionXML(&b, m, d, &warns)
 	}
 	b.WriteString("</definitions>\n")
@@ -71,9 +73,6 @@ func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warn
 	}
 
 	hp, agg := mapHitPolicyOut(d.HitPolicy)
-	if hp == "PRIORITY" && len(d.Priority) > 0 {
-		*warns = append(*warns, fmt.Sprintf("decision %q: the `priority:` line is not expressible in standard DMN — lost on export", d.Name))
-	}
 	for _, r := range d.Rules {
 		if r.IsDefault {
 			*warns = append(*warns, fmt.Sprintf("decision %q: `default` line emitted as an \"all any\" rule (DMN has no default keyword) — semantics approximated", d.Name))
@@ -97,7 +96,16 @@ func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warn
 			xmlAttr(inputType(m, n)), xmlEsc(n))
 	}
 	for _, o := range outs {
-		fmt.Fprintf(b, "      <output name=%s typeRef=%s/>\n", xmlAttr(o.name), xmlAttr(o.typ))
+		fmt.Fprintf(b, "      <output name=%s typeRef=%s", xmlAttr(o.name), xmlAttr(o.typ))
+		if len(d.Priority) == 0 { // the compiler only takes a priority line on a single output
+			b.WriteString("/>\n")
+			continue
+		}
+		values := make([]string, len(d.Priority)) // highest priority first, as DMN reads them
+		for i, c := range d.Priority {
+			values[i] = outputText(c, o.typ)
+		}
+		fmt.Fprintf(b, "><outputValues><text>%s</text></outputValues></output>\n", xmlEsc(strings.Join(values, ", ")))
 	}
 	for _, r := range d.Rules {
 		b.WriteString("      <rule>\n")
@@ -109,16 +117,22 @@ func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warn
 			fmt.Fprintf(b, "        <inputEntry><text>%s</text></inputEntry>\n", xmlEsc(cell))
 		}
 		for k, o := range r.Outputs {
-			text := cellText(o)
-			if _, ok := o.Node.(*feel.StringNode); ok && (outs[k].typ == "date" || outs[k].typ == "duration") {
-				text = outs[k].typ + "(" + text + ")" // feelc also reads the bare ISO string
-			}
-			fmt.Fprintf(b, "        <outputEntry><text>%s</text></outputEntry>\n", xmlEsc(text))
+			fmt.Fprintf(b, "        <outputEntry><text>%s</text></outputEntry>\n", xmlEsc(outputText(o, outs[k].typ)))
 		}
 		b.WriteString("      </rule>\n")
 	}
 	b.WriteString("    </decisionTable>\n")
 	b.WriteString("  </decision>\n")
+}
+
+// outputText is the FEEL text of an output value of the given type: feelc also reads a date or a duration
+// as the bare ISO string.
+func outputText(c model.Cell, typ string) string {
+	text := cellText(c)
+	if _, ok := c.Node.(*feel.StringNode); ok && (typ == "date" || typ == "duration") {
+		return typ + "(" + text + ")"
+	}
+	return text
 }
 
 // cellText is the FEEL text of a cell: `30%` is feelc syntax for 0.3.

@@ -122,3 +122,67 @@ func TestExportDateOutputs(t *testing.T) {
 		}
 	}
 }
+
+// The order of the outputs decides the result of these two policies: it travels as <outputValues>, for every
+// type of output, and the imported table answers the same.
+func TestPriorityRoundTrip(t *testing.T) {
+	for _, hit := range []string{"priority", "output order"} {
+		for typ, v := range map[string][3]string{
+			"string":  {`"reject <now>"`, `"review"`, `"approve"`},
+			"number":  {"30%", "1", "2"},
+			"boolean": {"true", "false", "null"},
+			"date":    {`"2026-01-03"`, `date("2026-01-02")`, `"2026-01-01"`},
+		} {
+			outs := []string{v[1], v[0]}
+			priority := v[0] + ", " + v[1]
+			if v[2] != "null" {
+				outs, priority = append(outs, v[2]), priority+", "+v[2]
+			}
+			src := "model \"m\" {}\ninput n : number\ndecision d : " + typ + " {\n  needs: n\n  hit: " + hit + "\n  priority: " + priority + "\n"
+			for i, o := range outs {
+				src += fmt.Sprintf("  >= %d => %s\n", i, o)
+			}
+			m, err := dsl.Parse(src + "}\n")
+			if err != nil {
+				t.Fatal(err)
+			}
+			xml, warns, err := dmnxml.Export(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back, more, err := dmnxml.Import(xml)
+			if err != nil || len(warns)+len(more) != 0 {
+				t.Fatalf("%v %v %v", err, warns, more)
+			}
+			for n := range 4 {
+				in := map[string]any{"n": n}
+				want, err := engine.Run(src+"}\n", "d", in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, err := engine.Run(back, "d", in); err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Errorf("%s of %ss, n=%d: %v, %v, want %v\n%s", hit, typ, n, got, err, want, back)
+				}
+			}
+		}
+	}
+}
+
+// What the import does not carry over is said, and the output of a table when no rule matches is carried over.
+func TestImportOfOutputClauses(t *testing.T) {
+	table := func(clause string) string {
+		return `<definitions name="m"><inputData name="n"><variable typeRef="number"/></inputData><decision name="d"><decisionTable hitPolicy="FIRST">` +
+			`<input><inputExpression typeRef="number"><text>n</text></inputExpression></input><output name="d" typeRef="string">` + clause + `</output>` +
+			`<rule><inputEntry><text>&gt; 1</text></inputEntry><outputEntry><text>"a"</text></outputEntry></rule></decisionTable></decision></definitions>`
+	}
+	back, warns, err := dmnxml.Import([]byte(table(`<defaultOutputEntry><text>"b"</text></defaultOutputEntry>`)))
+	if err != nil || len(warns) != 0 {
+		t.Fatal(err, warns)
+	}
+	if got, err := engine.Run(back, "d", map[string]any{"n": 0}); err != nil || got != "b" {
+		t.Errorf("%v %v\n%s", got, err, back)
+	}
+	if _, warns, err = dmnxml.Import([]byte(table(`<outputValues><text>"a","b"</text></outputValues>`))); err != nil || !strings.Contains(strings.Join(warns, ""), "outputValues") {
+		t.Errorf("%v %v", warns, err)
+	}
+}

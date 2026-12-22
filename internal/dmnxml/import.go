@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -58,6 +59,8 @@ type dmnOutput struct {
 	OutputValues struct {
 		Text string `xml:"text"`
 	} `xml:"outputValues"`
+	// Default is the output when no rule matches.
+	Default *literalExpr `xml:"defaultOutputEntry"`
 }
 
 type dmnRule struct {
@@ -143,6 +146,8 @@ func writeTable(b *strings.Builder, d decision, warns *[]string) {
 		} else {
 			*warns = append(*warns, fmt.Sprintf("decision %q: %s needs a priority order but no <outputValues> were found — add a `priority:` line manually", d.Name, strings.ToUpper(hit)))
 		}
+	} else if slices.ContainsFunc(t.Outputs, func(o dmnOutput) bool { return o.OutputValues.Text != "" }) {
+		*warns = append(*warns, fmt.Sprintf("decision %q: <outputValues> not imported (feelc does not restrict the values of an output)", d.Name))
 	}
 	for _, r := range t.Rules {
 		conds := make([]string, len(r.InputEntries))
@@ -158,6 +163,19 @@ func writeTable(b *strings.Builder, d decision, warns *[]string) {
 			outs[i] = strings.TrimSpace(e)
 		}
 		fmt.Fprintf(b, "  %s => %s\n", strings.Join(conds, " | "), strings.Join(outs, " | "))
+	}
+	var defaults []string
+	for _, o := range t.Outputs {
+		if o.Default != nil {
+			defaults = append(defaults, strings.TrimSpace(o.Default.Text))
+		}
+	}
+	switch {
+	case len(defaults) == 0:
+	case len(defaults) == len(t.Outputs):
+		fmt.Fprintf(b, "  default => %s\n", strings.Join(defaults, " | "))
+	default:
+		*warns = append(*warns, fmt.Sprintf("decision %q: <defaultOutputEntry> given for some outputs only — not imported", d.Name))
 	}
 	b.WriteString("}\n\n")
 }
