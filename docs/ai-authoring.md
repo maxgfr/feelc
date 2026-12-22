@@ -17,8 +17,10 @@ There is no feelc-hosted model. You connect **your own** provider, model and key
   [CRYPTO.md](../CRYPTO.md) for what that does and does not protect); it transits only your local
   `feelc serve`, which forwards the request. It is never stored or logged server-side.
 - Or set it in the environment: `ANTHROPIC_API_KEY`, or `FEELC_LLM_PROVIDER` / `FEELC_LLM_MODEL` /
-  `FEELC_LLM_API_KEY` / `FEELC_LLM_BASE_URL`. That key is sent only to `FEELC_LLM_BASE_URL` (or the
-  provider's default): a request that names another `baseURL` must bring its own `apiKey`.
+  `FEELC_LLM_API_KEY` / `FEELC_LLM_BASE_URL`. `FEELC_LLM_API_KEY` is
+  sent only to `FEELC_LLM_PROVIDER` (default `anthropic`) at `FEELC_LLM_BASE_URL` (or that provider's
+  default address), `ANTHROPIC_API_KEY` only to Anthropic: a request that names another `baseURL` or
+  another `provider` must bring its own `apiKey`.
 - **No key ⇒ the AI endpoints return `501`** and the rest of the engine keeps working fully. AI is
   additive, never required.
 

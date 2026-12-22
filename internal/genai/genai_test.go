@@ -167,3 +167,55 @@ func TestResolveEnvKeyNotSentToRequestBaseURL(t *testing.T) {
 		})
 	}
 }
+
+// The environment's keys each belong to one provider: a request that names another one never gets them,
+// neither at that provider's default address nor at the operator's base URL.
+func TestResolveEnvKeyNotSentToAnotherProvider(t *testing.T) {
+	const anthropicKey, feelcKey, proxy = "sk-anthropic", "sk-feelc", "https://proxy.example"
+	for _, c := range []struct {
+		name                       string
+		envProvider, envBase       string
+		envAnthropic, envFeelc     string
+		req                        Config
+		wantKey, wantBase, wantErr string
+	}{
+		{name: "anthropic key, openai requested", envAnthropic: anthropicKey, req: Config{Provider: "openai"}, wantErr: "none"},
+		{name: "same, at the operator's proxy", envAnthropic: anthropicKey, envBase: proxy, req: Config{Provider: "openai", BaseURL: proxy}, wantErr: "none"},
+		{name: "feelc key of the default provider, openai requested", envFeelc: feelcKey, req: Config{Provider: "openai"}, wantErr: "none"},
+		{name: "feelc key of openai, anthropic requested", envProvider: "openai", envFeelc: feelcKey, req: Config{Provider: "anthropic"}, wantErr: "none"},
+		{name: "operator on openai: the anthropic key never goes to its address", envProvider: "openai", envBase: proxy, envAnthropic: anthropicKey, req: Config{}, wantErr: "none"},
+		{name: "same, that address named with anthropic", envProvider: "openai", envBase: proxy, envAnthropic: anthropicKey, req: Config{Provider: "anthropic", BaseURL: proxy}, wantErr: "none"},
+		{name: "same, anthropic requested: its own key at its own address", envProvider: "openai", envBase: proxy, envAnthropic: anthropicKey, envFeelc: feelcKey, req: Config{Provider: "anthropic"}, wantKey: anthropicKey, wantBase: ""},
+		{name: "operator on openai", envProvider: "openai", envBase: proxy, envFeelc: feelcKey, req: Config{}, wantKey: feelcKey, wantBase: proxy},
+		{name: "operator on an anthropic proxy", envBase: proxy, envAnthropic: anthropicKey, req: Config{}, wantKey: anthropicKey, wantBase: proxy},
+		{name: "own key for another provider: its default address", envBase: proxy, envAnthropic: anthropicKey, req: Config{Provider: "openai", APIKey: "own"}, wantKey: "own", wantBase: ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("FEELC_LLM_PROVIDER", c.envProvider)
+			t.Setenv("FEELC_LLM_BASE_URL", c.envBase)
+			t.Setenv("ANTHROPIC_API_KEY", c.envAnthropic)
+			t.Setenv("FEELC_LLM_API_KEY", c.envFeelc)
+			p, err := Resolve(c.req)
+			if c.wantErr != "" {
+				if err != ErrNotConfigured {
+					t.Fatalf("got %+v, %v, want ErrNotConfigured", p, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got Config
+			switch p := p.(type) {
+			case *anthropic:
+				got = p.cfg
+			case *openai:
+				got = p.cfg
+			}
+			if got.APIKey != c.wantKey || got.BaseURL != c.wantBase {
+				t.Errorf("key %q at %q, want %q at %q", got.APIKey, got.BaseURL, c.wantKey, c.wantBase)
+			}
+		})
+	}
+}

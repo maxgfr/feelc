@@ -79,28 +79,27 @@ const (
 // Resolve fills defaults from the environment and returns a ready Provider, or ErrNotConfigured.
 // Env: FEELC_LLM_PROVIDER, FEELC_LLM_MODEL, FEELC_LLM_BASE_URL, FEELC_LLM_API_KEY, ANTHROPIC_API_KEY.
 //
-// The environment's key is used only at the environment's base URL (or the provider's default): a
-// request that names another base URL must bring its own key, otherwise anyone who can reach the
+// The environment's key only ever goes where the environment says (see envKey): a request that names
+// another base URL or another provider must bring its own key, otherwise anyone who can reach the
 // server could have the operator's key sent to a host of their choosing.
 func Resolve(cfg Config) (Provider, error) {
-	ownBaseURL := cfg.BaseURL != "" && cfg.BaseURL != os.Getenv("FEELC_LLM_BASE_URL")
+	envProvider := envOr("FEELC_LLM_PROVIDER", "anthropic")
 	if cfg.Provider == "" {
-		cfg.Provider = envOr("FEELC_LLM_PROVIDER", "anthropic")
+		cfg.Provider = envProvider
 	}
-	if cfg.BaseURL == "" {
-		cfg.BaseURL = os.Getenv("FEELC_LLM_BASE_URL")
-	}
-	if cfg.APIKey == "" && ownBaseURL {
-		return nil, ErrNotConfigured
+	// FEELC_LLM_* describe one provider: for another one, its own defaults apply.
+	model := defaultModel(cfg.Provider)
+	if cfg.Provider == envProvider {
+		if cfg.BaseURL == "" {
+			cfg.BaseURL = os.Getenv("FEELC_LLM_BASE_URL")
+		}
+		model = envOr("FEELC_LLM_MODEL", model)
 	}
 	if cfg.APIKey == "" {
-		cfg.APIKey = os.Getenv("FEELC_LLM_API_KEY")
-	}
-	if cfg.APIKey == "" && cfg.Provider == "anthropic" {
-		cfg.APIKey = os.Getenv("ANTHROPIC_API_KEY")
+		cfg.APIKey = envKey(cfg.Provider, envProvider, cfg.BaseURL)
 	}
 	if cfg.Model == "" {
-		cfg.Model = envOr("FEELC_LLM_MODEL", defaultModel(cfg.Provider))
+		cfg.Model = model
 	}
 	if cfg.APIKey == "" {
 		return nil, ErrNotConfigured
@@ -113,6 +112,27 @@ func Resolve(cfg Config) (Provider, error) {
 	default:
 		return nil, fmt.Errorf("unknown LLM provider %q (use \"anthropic\" or \"openai\")", cfg.Provider)
 	}
+}
+
+// envKey is the environment's key for provider at baseURL ("" = the provider's default address), or "".
+//   - FEELC_LLM_API_KEY belongs to FEELC_LLM_PROVIDER, at FEELC_LLM_BASE_URL (or its default address);
+//   - ANTHROPIC_API_KEY belongs to Anthropic: at FEELC_LLM_BASE_URL when that is Anthropic's (a proxy),
+//     else only at Anthropic's default address.
+func envKey(provider, envProvider, baseURL string) string {
+	if provider == envProvider {
+		if baseURL != os.Getenv("FEELC_LLM_BASE_URL") {
+			return ""
+		}
+		if k := os.Getenv("FEELC_LLM_API_KEY"); k != "" {
+			return k
+		}
+	} else if baseURL != "" {
+		return ""
+	}
+	if provider == "anthropic" {
+		return os.Getenv("ANTHROPIC_API_KEY")
+	}
+	return ""
 }
 
 func defaultModel(provider string) string {
