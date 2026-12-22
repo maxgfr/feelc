@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -215,6 +217,36 @@ decision d : string {
 	}
 	if got != "exact" {
 		t.Errorf("got %v, expected \"exact\" (precision loss = input passed through float64)", got)
+	}
+}
+
+// The command `fmt --check` suggests is the one that formats the file.
+func TestFmtCheckSuggestsACommandThatWorks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the suggestion is quoted for a POSIX shell")
+	}
+	p := filepath.Join(t.TempDir(), "my rules.rules")
+	if err := os.WriteFile(p, []byte("model \"m\" {}\ninput   a : number\ndecision d : number = a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := cmdFmt([]string{"--rules", p, "--check"})
+	if err == nil {
+		t.Fatal("the file is not formatted")
+	}
+	_, cmd, _ := strings.Cut(err.Error(), "`feelc fmt ")
+	cmd, _, _ = strings.Cut(cmd, "`")
+	words, err := exec.Command("sh", "-c", `printf '%s\n' `+cmd).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdFmt(strings.Split(strings.TrimSpace(string(words)), "\n")); err != nil {
+		t.Fatalf("feelc fmt %s: %v", cmd, err)
+	}
+	if err := cmdFmt([]string{"--rules", p, "--check"}); err != nil {
+		t.Error(err)
+	}
+	if info, _ := os.Stat(p); info.Mode().Perm() != 0o600 {
+		t.Errorf("formatting changed the permissions to %v", info.Mode().Perm())
 	}
 }
 

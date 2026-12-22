@@ -24,6 +24,7 @@ import (
 
 	apd "github.com/cockroachdb/apd/v3"
 
+	"github.com/maxgfr/feelc/internal/atomicfile"
 	"github.com/maxgfr/feelc/internal/audit"
 	"github.com/maxgfr/feelc/internal/check"
 	"github.com/maxgfr/feelc/internal/diag"
@@ -266,11 +267,11 @@ func cmdFmt(args []string) error {
 	switch {
 	case *check:
 		if string(src) != formatted {
-			return fmt.Errorf("%s is not formatted (run `feelc fmt -w %s`)", *rulesPath, *rulesPath)
+			return fmt.Errorf("%s is not formatted (run `feelc fmt --rules %s -w`)", *rulesPath, shellQuote(*rulesPath))
 		}
 		return nil
 	case *write:
-		return os.WriteFile(*rulesPath, []byte(formatted), 0o644)
+		return atomicfile.Write(*rulesPath, []byte(formatted))
 	default:
 		fmt.Print(formatted)
 		return nil
@@ -955,7 +956,7 @@ func cmdMCPInstall(args []string) error {
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(cfgPath, merged, 0o644); err != nil {
+	if err := atomicfile.Write(cfgPath, merged); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "feelc: wrote %q MCP server to %s\n", *name, cfgPath)
@@ -992,35 +993,39 @@ func shellQuote(s string) string {
 }
 
 // mergeMCPConfig adds (or, with force, overwrites) mcpServers[name] = {command, args:["mcp"]} into the
-// given JSON config (nil/empty ⇒ a fresh {} base), preserving every other key and sibling server. It
-// returns the indented JSON (trailing newline), whether anything changed, and an error if `existing`
-// is not valid JSON. Idempotent: when the entry is already present and --force is off, it is a no-op
+// given JSON config (nil/empty ⇒ a fresh {} base), preserving every other key and sibling server: their
+// order and the text of their values, numbers included. It returns the indented JSON (trailing newline),
+// whether anything changed, and an error if `existing` is not a JSON object, repeats a key (one of the two
+// values would be lost), or holds an mcpServers that is not an object. Idempotent: when the entry is already present and --force is off, it is a no-op
 // (changed=false) and the input config is returned re-serialized unchanged.
 func mergeMCPConfig(existing []byte, name, command string, force bool) ([]byte, bool, error) {
-	root := map[string]any{}
-	if len(bytes.TrimSpace(existing)) > 0 {
-		if err := json.Unmarshal(existing, &root); err != nil {
-			return nil, false, fmt.Errorf("not valid JSON: %w", err)
-		}
+	if len(bytes.TrimSpace(existing)) == 0 {
+		existing = []byte("{}")
 	}
-	servers, _ := root["mcpServers"].(map[string]any)
-	if servers == nil {
-		servers = map[string]any{}
+	root, err := strictjson.ParseObject(existing)
+	if err != nil {
+		return nil, false, fmt.Errorf("not a JSON configuration: %w", err)
 	}
-	if _, present := servers[name]; present && !force {
-		out, err := json.MarshalIndent(root, "", "  ")
-		if err != nil {
+	list := root.Get("mcpServers")
+	if list == nil || string(list) == "null" {
+		list = []byte("{}")
+	}
+	servers, err := strictjson.ParseObject(list)
+	if err != nil {
+		return nil, false, fmt.Errorf("mcpServers: %w (nothing was changed)", err)
+	}
+	changed := servers.Get(name) == nil || force
+	if changed {
+		entry := struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		}{command, []string{"mcp"}}
+		if err := errors.Join(servers.Set(name, entry), root.Set("mcpServers", servers)); err != nil {
 			return nil, false, err
 		}
-		return append(out, '\n'), false, nil
 	}
-	servers[name] = map[string]any{"command": command, "args": []any{"mcp"}}
-	root["mcpServers"] = servers
-	out, err := json.MarshalIndent(root, "", "  ")
-	if err != nil {
-		return nil, false, err
-	}
-	return append(out, '\n'), true, nil
+	out, err := root.Text()
+	return out, changed, err
 }
 
 // cmdHealthcheck probes the local /readyz endpoint and exits 0 (ready) or non-zero otherwise. It is the

@@ -25,6 +25,9 @@ feelc mcp install --print               # just the JSON snippet
 feelc mcp install --path .mcp.json      # merge it into any mcpServers JSON file (--force to overwrite)
 ```
 
+With `--path`, the rest of the file keeps its values, order and permissions. A file that is not a JSON object, that
+gives a key twice or whose `mcpServers` is not an object is refused and left as it is.
+
 Or add it by hand to any client that reads an `mcpServers` JSON file:
 
 ```json
@@ -60,7 +63,7 @@ Every tool takes the `.rules` DSL source as `rules`; the engine is the oracle.
 | `feelc_run` | `rules, decision, input` | `{decision, output}` (exact decimals) |
 | `feelc_explain` | `rules, decision, input` | justification trace (winning rule + cells) |
 | `feelc_required` | `rules, decision` | `{decision, inputs}` — only ask the user for these |
-| `feelc_check` | `rules, claims[]` | per-claim verdict (supported/contradicted/error) + blockers |
+| `feelc_check` | `rules, claims[]` | per-claim verdict (supported/contradicted/error) + blockers; an error without claims, or with an unknown field in one |
 | `feelc_graph` | `rules` | `{mermaid, dot, findings}` |
 | `feelc_model` | `rules` | `{name, inputs, decisions}` — the model surface |
 

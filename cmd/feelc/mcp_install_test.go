@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -210,6 +211,70 @@ func TestCmdMCPInstall_RejectsRemovedAndConflictingFlags(t *testing.T) {
 	} {
 		if err := cmdMCPInstall(args); err == nil {
 			t.Errorf("cmdMCPInstall(%q) succeeded, want an error", args)
+		}
+	}
+}
+
+// The rest of the file belongs to someone else: its numbers, its order and its permissions stay.
+func TestCmdMCPInstall_KeepsTheRestOfTheFile(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "config.json")
+	const before = `{"id": 9007199254740993, "ratio": 1.10, "mcpServers": {"other": {"port": 9007199254740993, "note": "<a> & <b>"}}, "a": null}`
+	if err := os.WriteFile(cfg, []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdMCPInstall([]string{"--path", cfg, "--command", "feelc"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{
+  "id": 9007199254740993,
+  "ratio": 1.10,
+  "mcpServers": {
+    "other": {
+      "port": 9007199254740993,
+      "note": "<a> & <b>"
+    },
+    "feelc": {
+      "command": "feelc",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "a": null
+}
+`
+	if string(got) != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	if info, _ := os.Stat(cfg); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("permissions became %v", info.Mode().Perm())
+	}
+}
+
+// A structure that cannot hold the server is refused and left as it is, with --force too.
+func TestCmdMCPInstall_RefusesAnotherStructure(t *testing.T) {
+	for _, before := range []string{
+		`{"mcpServers": [{"name": "other", "command": "x"}]}`,
+		`{"mcpServers": "none"}`,
+		`{"mcpServers": {"a": 1, "a": 2}}`,
+		`{"x": 1, "x": 2}`,
+		`[]`,
+		`null`,
+		`{} {}`,
+	} {
+		cfg := filepath.Join(t.TempDir(), "config.json")
+		if err := os.WriteFile(cfg, []byte(before), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmdMCPInstall([]string{"--path", cfg, "--force"}); err == nil || !strings.Contains(err.Error(), cfg) {
+			t.Errorf("%s: %v, want an error naming the file", before, err)
+		}
+		if after, _ := os.ReadFile(cfg); string(after) != before {
+			t.Errorf("%s became %s", before, after)
 		}
 	}
 }
