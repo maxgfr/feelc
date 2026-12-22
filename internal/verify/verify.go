@@ -662,6 +662,8 @@ func valueStr(v ir.Value) string {
 			return "true"
 		}
 		return "false"
+	case ir.TagDate, ir.TagDuration:
+		return fmt.Sprint(v.ToAny())
 	default:
 		return "null"
 	}

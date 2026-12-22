@@ -35,6 +35,10 @@ Supported (`internal/compiler/lower_expr.go`):
 `[a..b)`, set `a, b, c`, negation `not(<test>)` (stays **geometric**, hence analyzable by
 verification), and free expression (reference `?`/other columns → *Op=Prog*, non-geometric).
 
+The bounds of an interval are number literals, the smaller one first: `[10..0]` is an error. When a bound is
+computed, write the two comparisons, `(? >= lo) and (? <= hi)`. That is how FEEL defines `? in [lo..hi]`, so if
+`lo` turns out greater than `hi`, no value matches and there is no error.
+
 ## Out of scope (loud failure)
 
 - **multi-argument** built-ins beyond the whitelist: `substring(s, i, n)`, other string/list functions, etc. ([ADR 0004 §3](adr/0004-deferrals.md)); `round(x, n)`, `modulo(x, y)` and `power(x, n)` ARE supported ([ADR 0020](adr/0020-deterministic-extra-builtins.md), [ADR 0022](adr/0022-power-builtin.md)). The `**`/`^` operators are NOT lexed — use `power(x, n)`;

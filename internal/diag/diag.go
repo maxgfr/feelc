@@ -43,6 +43,7 @@ const (
 	CodeUnsupported  = "CMP007" // construct outside the v2 subset
 	CodeLiteral      = "CMP008" // literal expected
 	CodeDuplicate    = "CMP009" // same name (or `default` line) declared twice
+	CodeType         = "CMP010" // value of another type than declared
 )
 
 // Error is a structured compilation diagnostic, positioned in the source.

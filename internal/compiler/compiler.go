@@ -159,13 +159,22 @@ func compileDecision(m *model.Model, valid map[string]bool, bkms map[string]mode
 	if err != nil {
 		return ir.Decision{}, err
 	}
-	outNames, err := outputNames(m, d)
+	outNames, outTypes, err := outputColumns(m, d)
 	if err != nil {
 		return ir.Decision{}, err
 	}
 	if agg != ir.AggNone && agg != ir.AggCount && len(outNames) != 1 {
 		return ir.Decision{}, diag.Newf(diag.CodeCollect, d.Line,
 			"decision %q: COLLECT aggregation requires a single scalar output", d.Name)
+	}
+	if agg == ir.AggCount {
+		// The declared type is the one of the count: what is counted can be anything.
+		if model.Type(d.TypeName) != model.TypeNumber {
+			return ir.Decision{}, diag.Newf(diag.CodeType, d.Line,
+				"decision %q: `collect count` gives a number, not a %s", d.Name, d.TypeName).
+				WithSuggestion("declare it `: number`")
+		}
+		outTypes = nil
 	}
 	for _, n := range d.Needs {
 		if !valid[n] {
@@ -191,16 +200,20 @@ func compileDecision(m *model.Model, valid map[string]bool, bkms map[string]mode
 				"decision %q: %s requires a `priority:` line listing the outputs in decreasing priority order", d.Name, policy)
 		}
 		for _, c := range d.Priority {
-			v, err := literalValue(c.Node)
+			v, err := outputValue(c.Node)
 			if err != nil {
 				return ir.Decision{}, diag.Wrap(diag.CodeLiteral, c.Line,
 					fmt.Sprintf("decision %q: priority value %q", d.Name, c.Src), err).WithCol(c.Col)
+			}
+			if v, err = ir.Coerce(outTypes[0], v); err != nil {
+				return ir.Decision{}, diag.Wrap(diag.CodeType, c.Line,
+					fmt.Sprintf("decision %q: priority value %s", d.Name, c.Src), err).WithCol(c.Col)
 			}
 			table.Priority = append(table.Priority, v)
 		}
 	}
 	for _, r := range d.Rules {
-		outs, err := literalOutputs(r.Outputs, len(outNames), d.Name, r.Line)
+		outs, err := literalOutputs(r.Outputs, outNames, outTypes, d.Name, r.Line)
 		if err != nil {
 			return ir.Decision{}, err
 		}
@@ -342,38 +355,59 @@ func outputSrcs(cells []model.Cell) []string {
 	return srcs
 }
 
-// outputNames derives the output columns from the decision's type:
+// outputColumns derives the output columns and their types from the decision's type:
 // scalar builtin -> 1 output (name = decision); context type -> the fields, in order.
-func outputNames(m *model.Model, d model.Decision) ([]string, error) {
+func outputColumns(m *model.Model, d model.Decision) ([]string, []ir.Type, error) {
 	switch model.Type(d.TypeName) {
 	case model.TypeNumber, model.TypeString, model.TypeBool, model.TypeDate, model.TypeDuration:
-		return []string{d.Name}, nil
+		return []string{d.Name}, []ir.Type{irType(model.Type(d.TypeName))}, nil
 	}
 	td, ok := m.Type(d.TypeName)
 	if !ok {
-		return nil, diag.Newf(diag.CodeUnknownType2, d.Line, "decision %q: unknown type %q", d.Name, d.TypeName).
+		return nil, nil, diag.Newf(diag.CodeUnknownType2, d.Line, "decision %q: unknown type %q", d.Name, d.TypeName).
 			WithSuggestion("types: number, string, boolean, or a declared `type ... = context { ... }`")
 	}
-	names := make([]string, len(td.Fields))
+	names, types := make([]string, len(td.Fields)), make([]ir.Type, len(td.Fields))
 	for i, f := range td.Fields {
-		names[i] = f.Name
+		names[i], types[i] = f.Name, irType(f.Type)
 	}
-	return names, nil
+	return names, types, nil
 }
 
-func literalOutputs(cells []model.Cell, want int, dec string, line int) ([]ir.Value, error) {
-	if len(cells) != want {
-		return nil, diag.Newf(diag.CodeArity, line, "decision %q: %d outputs, %d expected", dec, len(cells), want)
+// literalOutputs reads the output cells of a row and checks them against the declared types, as strictly as
+// an input is (types == nil: anything goes).
+func literalOutputs(cells []model.Cell, names []string, types []ir.Type, dec string, line int) ([]ir.Value, error) {
+	if len(cells) != len(names) {
+		return nil, diag.Newf(diag.CodeArity, line, "decision %q: %d outputs, %d expected", dec, len(cells), len(names))
 	}
 	out := make([]ir.Value, len(cells))
 	for i, c := range cells {
-		v, err := literalValue(c.Node)
+		v, err := outputValue(c.Node)
 		if err != nil {
 			return nil, diag.Wrap(diag.CodeLiteral, line, fmt.Sprintf("decision %q: output %q", dec, c.Src), err).WithCol(c.Col)
+		}
+		if types != nil {
+			if v, err = ir.Coerce(types[i], v); err != nil {
+				return nil, diag.Wrap(diag.CodeType, line, fmt.Sprintf("decision %q: output %s for %q", dec, c.Src, names[i]), err).WithCol(c.Col)
+			}
 		}
 		out[i] = v
 	}
 	return out, nil
+}
+
+// outputValue is literalValue, plus the temporal literals `date("...")` and `duration("...")`.
+func outputValue(node feel.Node) (ir.Value, error) {
+	if fc, ok := node.(*feel.FunCall); ok {
+		if ref, ok := fc.FunRef.(*feel.Var); ok && (ref.Name == "date" || ref.Name == "duration") {
+			prog, err := lowerExpr(node, nil)
+			if err != nil {
+				return ir.Value{}, err
+			}
+			return prog.Consts[0], nil
+		}
+	}
+	return literalValue(node)
 }
 
 // normalizeCell transforms a condition cell into a geometric CellTest (or Op=Prog).
@@ -404,6 +438,10 @@ func normalizeNode(node feel.Node, src string, valid map[string]bool, bkms map[s
 		}
 		if lo.Tag != ir.TagNumber || hi.Tag != ir.TagNumber {
 			return ir.CellTest{}, diag.Newf(diag.CodeLiteral, line, "range %q: the bounds must be numbers", src).WithCol(col)
+		}
+		if decimal.Cmp(lo.Num, hi.Num) > 0 {
+			return ir.CellTest{}, diag.Newf(diag.CodeLiteral, line, "range %q is reversed: no value is in it", src).
+				WithSuggestion("write the smaller bound first: [" + hi.Num.Text('f') + ".." + lo.Num.Text('f') + "]").WithCol(col)
 		}
 		return ir.CellTest{Op: ir.OpInRange, A: lo, B: hi, AOpen: n.StartOpen, BOpen: n.EndOpen}, nil
 	case *feel.MultiTests:
@@ -605,7 +643,9 @@ func checkDomain(t ir.Type, dom ir.Domain) error {
 			return fmt.Errorf("the bounds of the domain must be numbers")
 		}
 		if !dom.LoInf && !dom.HiInf {
-			if c := decimal.Cmp(dom.Lo.Num, dom.Hi.Num); c > 0 || (c == 0 && (dom.LoOpen || dom.HiOpen)) {
+			if c := decimal.Cmp(dom.Lo.Num, dom.Hi.Num); c > 0 {
+				return fmt.Errorf("the domain is reversed, no value is allowed: write the smaller bound first")
+			} else if c == 0 && (dom.LoOpen || dom.HiOpen) {
 				return fmt.Errorf("the domain is empty: no value is allowed")
 			}
 		}

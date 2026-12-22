@@ -2,9 +2,12 @@ package engine_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/maxgfr/feelc/internal/diag"
 	"github.com/maxgfr/feelc/internal/engine"
 	"github.com/maxgfr/feelc/internal/loader"
 )
@@ -74,7 +77,9 @@ func TestIgnoredDeclarationsAreErrors(t *testing.T) {
 // panicked: one such line stopped the CLI and the MCP server.
 func TestImpossibleDomainsAndBoundsAreErrors(t *testing.T) {
 	for name, c := range map[string][3]string{
-		"reversed":          {"number in [10..0]", "> 0", "domain is empty"},
+		"reversed":          {"number in [10..0]", "> 0", "domain is reversed"},
+		"reversed cell":     {"number", "[10..0]", "is reversed"},
+		"reversed in a not": {"number", "not([10..0))", "is reversed"},
 		"open on one point": {"number in (1..1)", "> 0", "domain is empty"},
 		"no member":         {"number in {}", "> 0", "domain is empty"},
 		"string bounds":     {`number in ["a".."b"]`, "> 0", "must be numbers"},
@@ -89,8 +94,63 @@ func TestImpossibleDomainsAndBoundsAreErrors(t *testing.T) {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}
+	_, _, _, err := loader.Compile([]byte("model \"m\" {}\ninput a : number\ndecision d : number {\n  bracket: a\n  [10..0) => 10%\n}"))
+	if e, ok := asDiag(err); !ok || !strings.Contains(e.Suggestion, "[0..10]") {
+		t.Errorf("reversed tranche: got %v", err)
+	}
 	if _, _, _, err := loader.Compile([]byte("model \"m\" {}\ninput a : number in [1..1]\ndecision d : number {\n  needs: a\n  hit: first\n  1 => 1\n}")); err != nil {
 		t.Errorf("a domain of one value: %v", err)
+	}
+}
+
+// Bounds that are computed are written as two comparisons, which is what FEEL says a range means
+// (`? in [lo..hi]` is `? >= lo and ? <= hi`): a reversed one holds nothing, and that is no error.
+func TestReversedComputedBoundsHoldNothing(t *testing.T) {
+	src := "model \"m\" {}\ninput a : number\ninput lo : number\ninput hi : number\ndecision d : string {\n  needs: a\n  hit: first\n  (? >= lo) and (? <= hi) => \"in\"\n  default => \"out\"\n}"
+	for hi, want := range map[int]string{10: "in", 0: "out"} {
+		if out, err := engine.Run(src, "d", map[string]any{"a": 5, "lo": 3, "hi": hi}); err != nil || out != want {
+			t.Errorf("hi=%d: got %v, %v", hi, out, err)
+		}
+	}
+}
+
+// A table output of another type than declared was returned as it was.
+func TestTableOutputsHaveTheDeclaredType(t *testing.T) {
+	table := func(typ, hit, out string) string {
+		return "model \"m\" {}\ninput a : number\ntype T = context { n: number, s: string }\ndecision d : " + typ + " {\n  needs: a\n  hit: " + hit + "\n  > 1 => " + out + "\n  default => " + out + "\n}"
+	}
+	for name, c := range map[string][3]string{
+		"string for a number":    {"number", "first", `"abc"`},
+		"number for a string":    {"string", "first", "1"},
+		"string for a boolean":   {"boolean", "first", `"true"`},
+		"field of a context":     {"T", "first", `"x" | "y"`},
+		"not a date":             {"date", "first", `"soon"`},
+		"number for a duration":  {"duration", "first", "3"},
+		"date for a duration":    {"duration", "first", `date("2026-01-01")`},
+		"collected":              {"number", "collect", `"abc"`},
+		"count that is a string": {"string", "collect count", `"abc"`},
+		"priority value":         {"string", "priority\n  priority: \"a\", 1", `"a"`},
+	} {
+		_, _, _, err := loader.Compile([]byte(table(c[0], c[1], c[2])))
+		if e, ok := asDiag(err); !ok || e.Code != diag.CodeType {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+	for name, c := range map[string][4]string{
+		"number":        {"number", "first", "30%", "0.3"},
+		"date":          {"date", "first", `date("2026-01-31")`, "2026-01-31"},
+		"date string":   {"date", "first", `"2026-01-31"`, "2026-01-31"},
+		"duration":      {"duration", "first", `"P3D"`, "P3D"},
+		"count strings": {"number", "collect count", `"abc"`, "1"},
+	} {
+		if out, err := engine.Run(table(c[0], c[1], c[2]), "d", map[string]any{"a": 5}); err != nil || fmt.Sprint(out) != c[3] {
+			t.Errorf("%s: got %v, %v", name, out, err)
+		}
+	}
+	// A date output is a date for the decisions that use it, and not only text that looks like one.
+	src := table("date", "first", `"2026-01-31"`) + "\ndecision next : date = d + duration(\"P1D\")"
+	if out, err := engine.Run(src, "next", map[string]any{"a": 5}); err != nil || out != "2026-02-01" {
+		t.Errorf("next: got %v, %v", out, err)
 	}
 }
 
@@ -105,4 +165,37 @@ func TestUnknownInputsAreErrors(t *testing.T) {
 			}
 		}
 	}
+}
+
+// What the parser read and then ignored.
+func TestIgnoredLinesAreErrors(t *testing.T) {
+	const rest = "\ninput a : number\ndecision d : number = a"
+	table := func(lines string) string {
+		return "model \"m\" {}\ninput a : number\ndecision d : number {\n" + lines + "\n  > 1 => 1\n}"
+	}
+	for name, c := range map[string][2]string{
+		"rounding":        {"model \"m\" { rounding: half_up }" + rest, "always rounds half_even"},
+		"rounding block":  {"model \"m\" {\n  rounding: up\n}" + rest, "line 2: "},
+		"setting":         {"model \"m\" {\n  precision: 3\n}" + rest, "unknown model setting"},
+		"after the model": {"model \"m\" {} input b : number" + rest, "unexpected"},
+		"no brace":        {"model \"m\"" + rest, "expects `{`"},
+		"model open":      {"model \"m\" {" + "\n", "missing `}`"},
+		"model twice":     {"model \"m\" {}\nmodel \"n\" {}" + rest, "only one"},
+		"hit twice":       {table("  needs: a\n  hit: first\n  hit: unique"), "already given on line 5"},
+		"needs twice":     {table("  needs: a\n  needs: a\n  hit: first"), "already given on line 4"},
+		"both applicable": {"model \"m\" {}\ninput a : number\ndecision d : number {\n  = a\n  applicable if a > 1\n  not applicable if a > 5\n}", "already given on line 5"},
+		"title twice":     {"model \"m\" {}\n@title \"x\"\n@title \"y\"" + rest, "given twice"},
+		"quote in title":  {"model \"m\" {}\n@title \"the \"x\" rate\"" + rest, "holds no quote"},
+		"after the unit":  {"model \"m\" {}\ninput b : number unit \"EUR\" >= 0" + rest, "after the unit"},
+	} {
+		if _, _, _, err := loader.Compile([]byte(c[0])); err == nil || !strings.Contains(err.Error(), c[1]) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func asDiag(err error) (*diag.Error, bool) {
+	var e *diag.Error
+	ok := errors.As(err, &e)
+	return e, ok
 }

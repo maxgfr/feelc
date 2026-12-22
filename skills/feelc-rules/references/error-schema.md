@@ -54,6 +54,7 @@ declarations, only the line is guaranteed.
 | `CMP007` | construct outside the supported subset |
 | `CMP008` | literal expected |
 | `CMP009` | name, or `default` line, declared twice |
+| `CMP010` | table output of another type than declared |
 
 Text errors remain backward-compatible and omit suggestions. Verification
 findings and semantic-check verdicts have separate JSON forms.

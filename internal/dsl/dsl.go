@@ -77,13 +77,15 @@ func splitLines(src string) []line {
 	raw := strings.Split(src, "\n")
 	out := make([]line, len(raw))
 	for i, t := range raw {
-		out[i] = line{text: stripComment(t), no: i + 1}
+		code, _ := SplitComment(t)
+		out[i] = line{text: code, no: i + 1}
 	}
 	return out
 }
 
-// stripComment removes a '#...' comment outside of a string.
-func stripComment(s string) string {
+// SplitComment splits a source line into its code and its '#...' comment ("" without one). A '#' inside a
+// string starts no comment.
+func SplitComment(s string) (code, comment string) {
 	inStr := false
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
@@ -91,11 +93,11 @@ func stripComment(s string) string {
 			inStr = !inStr
 		case '#':
 			if !inStr {
-				return s[:i]
+				return s[:i], s[i:]
 			}
 		}
 	}
-	return s
+	return s, ""
 }
 
 // indentOf returns the number of leading whitespace characters of the raw line
@@ -124,15 +126,17 @@ func (p *parser) parse() (*model.Model, error) {
 			if err := p.noDanglingMeta(ln.no); err != nil {
 				return nil, err
 			}
-			name, err := parseModelHeader(t, ln.no)
+			if m.Name != "" {
+				return nil, diag.New(diag.CodeModelHeader, ln.no, "a file has only one `model` line")
+			}
+			name, rest, err := parseModelHeader(t, ln.no)
 			if err != nil {
 				return nil, err
 			}
 			m.Name = name
 			p.i++
-			// if the line is not self-closed (no '}'), consume the block until '}'
-			if !strings.Contains(t, "}") {
-				p.skipBlock()
+			if err := p.parseModelBody(rest, ln.no); err != nil {
+				return nil, err
 			}
 		case strings.HasPrefix(t, "input "):
 			in, err := parseInput(t, ln.no)
@@ -206,19 +210,19 @@ func (p *parser) parseAnnotation(t string, no int) error {
 		return diag.Newf(diag.CodeUnknownStmt, no, "annotation @%s expects a quoted value", key).
 			WithSuggestion(`example: @title "Eligibility"`)
 	}
-	switch key {
-	case "title":
-		p.pending.Title = val
-	case "doc":
-		p.pending.Doc = val
-	case "question":
-		p.pending.Question = val
-	case "source":
-		p.pending.Source = val
-	default:
+	if _, after, _ := strings.Cut(rest, `"`+val+`"`); strings.TrimSpace(after) != "" {
+		return diag.Newf(diag.CodeUnknownStmt, no, "unexpected %q after the value of @%s (a value holds no quote)", strings.TrimSpace(after), key)
+	}
+	field := map[string]*string{"title": &p.pending.Title, "doc": &p.pending.Doc,
+		"question": &p.pending.Question, "source": &p.pending.Source}[key]
+	if field == nil {
 		return diag.Newf(diag.CodeUnknownStmt, no, "unknown annotation @%s", key).
 			WithSuggestion("supported annotations: @title, @doc, @question, @source")
 	}
+	if *field != "" {
+		return diag.Newf(diag.CodeUnknownStmt, no, "@%s is given twice for the same input or decision", key)
+	}
+	*field = val
 	return nil
 }
 
@@ -231,24 +235,52 @@ func (p *parser) noDanglingMeta(no int) error {
 	return nil
 }
 
-// skipBlock consumes lines until a line containing '}' (inclusive).
-func (p *parser) skipBlock() {
-	for p.i < len(p.lines) {
-		if strings.Contains(p.lines[p.i].text, "}") {
-			p.i++
-			return
+// parseModelBody reads the `{ ... }` after the model name, on one line or several. The engine has one way to
+// round, HALF_EVEN (ADR 0002): `rounding: half_even` states it, and anything else is refused, since a setting
+// that is read and not applied would lie about the results.
+func (p *parser) parseModelBody(rest string, no int) error {
+	if !strings.HasPrefix(rest, "{") {
+		return diag.New(diag.CodeModelHeader, no, "`model \"...\"` expects `{` after the name, on the same line").
+			WithSuggestion(`example: model "credit" {}`)
+	}
+	text := rest[1:]
+	for {
+		body, after, closed := strings.Cut(text, "}")
+		for _, s := range splitList(body) {
+			key, val, _ := splitColon(s)
+			if key != "rounding" {
+				return diag.Newf(diag.CodeModelHeader, no, "unknown model setting %q", s).
+					WithSuggestion("the only setting is `rounding: half_even`")
+			}
+			if val != "half_even" {
+				return diag.Newf(diag.CodeModelHeader, no, "`rounding: %s` is not supported: the engine always rounds half_even", val).
+					WithSuggestion("write `rounding: half_even`, or remove the line")
+			}
 		}
+		if closed {
+			if after = strings.TrimSpace(after); after != "" {
+				return diag.Newf(diag.CodeModelHeader, no, "unexpected %q after the `}` of `model`", after).
+					WithSuggestion("put it on the next line")
+			}
+			return nil
+		}
+		if p.i == len(p.lines) {
+			return diag.New(diag.CodeModelHeader, no, "missing `}` for `model`")
+		}
+		text, no = p.lines[p.i].text, p.lines[p.i].no
 		p.i++
 	}
 }
 
-func parseModelHeader(t string, no int) (string, error) {
+// parseModelHeader returns the name and what follows it.
+func parseModelHeader(t string, no int) (name, rest string, err error) {
 	name, ok := firstQuoted(t)
 	if !ok {
-		return "", diag.New(diag.CodeModelHeader, no, "`model` expects a quoted name").
+		return "", "", diag.New(diag.CodeModelHeader, no, "`model` expects a quoted name").
 			WithSuggestion(`example: model "credit" {}`)
 	}
-	return name, nil
+	_, rest, _ = strings.Cut(t, `"`+name+`"`)
+	return name, strings.TrimSpace(rest), nil
 }
 
 func parseInput(t string, no int) (model.Input, error) {
@@ -278,6 +310,10 @@ func parseInput(t string, no int) (model.Input, error) {
 			if !ok {
 				return model.Input{}, diag.New(diag.CodeInputSyntax, no, `input unit must be quoted, e.g. unit "EUR/month"`)
 			}
+			_, after, _ := strings.Cut(domain[idx:], `"`+u+`"`)
+			if after = strings.TrimSpace(after); after != "" {
+				return model.Input{}, diag.Newf(diag.CodeInputSyntax, no, "unexpected %q after the unit (a domain goes before it)", after)
+			}
 			unit = u
 			domain = strings.TrimSpace(domain[:idx])
 		}
@@ -304,6 +340,7 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 	dec.Name = strings.TrimSpace(name)
 	dec.TypeName = strings.TrimSpace(typ) // builtin or declared context type: resolved by the compiler
 	p.i++                                 // consume the header (the trailing `{` was already validated above)
+	seen := map[string]int{}              // line of each clause: a second one would replace the first
 
 	for p.i < len(p.lines) {
 		ln := p.lines[p.i]
@@ -316,6 +353,12 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 		if t == "}" {
 			p.i++
 			return dec, checkDecisionBody(dec)
+		}
+		if c := clause(t); c != "" {
+			if first, ok := seen[c]; ok {
+				return dec, diag.Newf(diag.CodeDecisionBody, ln.no, "decision %q: `%s` is already given on line %d", dec.Name, c, first)
+			}
+			seen[c] = ln.no
 		}
 		switch {
 		case strings.HasPrefix(t, "needs:"):
@@ -366,6 +409,16 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 		p.i++
 	}
 	return dec, diag.Newf(diag.CodeDecisionBody, no, "missing `}` for decision %q", dec.Name)
+}
+
+// clause names the decision line t starts with ("" for a table row): a decision has at most one of each.
+func clause(t string) string {
+	for _, c := range []string{"needs:", "hit:", "priority:", "bracket:", "= ", "applicable if ", "not applicable if "} {
+		if strings.HasPrefix(t, c) {
+			return strings.TrimPrefix(strings.TrimSpace(c), "not ")
+		}
+	}
+	return ""
 }
 
 // checkDecisionBody refuses a body holding two definitions, one of which would be ignored.
