@@ -93,7 +93,7 @@ func cmdCompile(args []string) error {
 	rulesPath := fs.String("rules", "", "path to the .rules file")
 	out := fs.String("o", "", "output .ir.bin file (stdout if absent)")
 	asJSON := fs.Bool("json", false, "JSON output format for errors")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" {
@@ -174,12 +174,27 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+	if errors.Is(err, flag.ErrHelp) {
+		return // the flag package printed the help that was asked for
+	}
 	if err != nil {
 		if !errors.Is(err, errAlreadyReported) {
 			fmt.Fprintln(os.Stderr, "error:", err)
 		}
 		os.Exit(1)
 	}
+}
+
+// parseFlags parses args and refuses what is left over. The flag package stops at the first word that is
+// not a flag and ignores the rest: `serve --ui true --auth-token t` would run without a token.
+func parseFlags(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("%s: unexpected argument %q (a switch takes no value, or --name=value)", fs.Name(), fs.Arg(0))
+	}
+	return nil
 }
 
 // applyMemoryLimit bounds the process RAM (safeguard: a pathological .rules must never blow up
@@ -233,7 +248,7 @@ func cmdFmt(args []string) error {
 	rulesPath := fs.String("rules", "", "path to the .rules file")
 	write := fs.Bool("w", false, "rewrite the file in place")
 	check := fs.Bool("check", false, "fail (exit≠0) if the file is not already formatted; does not write")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" {
@@ -269,7 +284,7 @@ func cmdImport(args []string) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	in := fs.String("in", "", "path to the DMN XML file to import")
 	out := fs.String("o", "", "output .rules file (stdout if absent)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *in == "" {
@@ -298,7 +313,7 @@ func cmdTck(args []string) error {
 	suite := fs.String("suite", "", "directory of the DMN TCK suite")
 	asJSON := fs.Bool("json", false, "JSON output format")
 	min := fs.Float64("min", 0, "minimum conformance threshold (%); exit≠0 if below")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *suite == "" {
@@ -343,7 +358,7 @@ func cmdExport(args []string) error {
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	rulesPath := fs.String("rules", "", "path to the .rules file to export to DMN")
 	out := fs.String("o", "", "output .dmn file (stdout if absent)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" {
@@ -376,7 +391,7 @@ func cmdCheck(args []string) error {
 	rulesPath := fs.String("rules", "", "path to the .rules file")
 	claimsPath := fs.String("claims", "", "path to the JSON claims file (produced by the AI)")
 	asJSON := fs.Bool("json", false, "JSON output format")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" || *claimsPath == "" {
@@ -430,7 +445,7 @@ func cmdInputs(args []string) error {
 	rulesPath := fs.String("rules", "", "path to the .rules|.ir.bin file")
 	decision := fs.String("decision", "", "target decision")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" || *decision == "" {
@@ -486,7 +501,7 @@ func cmdDocs(args []string) error {
 	out := fs.String("o", "", "output file (stdout if absent)")
 	traceFlag := fs.Bool("trace", false, "append a source<->rule traceability section")
 	specPath := fs.String("spec", "", "raw specification text for heuristic source-span coverage (implies --trace)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" {
@@ -642,7 +657,7 @@ func cmdGraph(args []string) error {
 	rulesPath := fs.String("rules", "", "path to the .rules|.ir.bin file")
 	format := fs.String("format", "mermaid", "output format: mermaid|dot|json")
 	out := fs.String("o", "", "output file (stdout if absent)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" {
@@ -683,7 +698,7 @@ func cmdServe(args []string) error {
 	authToken := fs.String("auth-token", "", "require this bearer token on the API (or set FEELC_AUTH_TOKEN); empty = open (default)")
 	allowHost := fs.String("allow-host", "", "comma-separated host names to answer to without a token, besides localhost and IP addresses (or set FEELC_ALLOW_HOST)")
 	rateLimit := fs.Int("rate-limit", 0, "max requests/second per client IP (0 = unlimited)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath != "" && *projectPath != "" {
@@ -866,7 +881,7 @@ func cmdMCP(args []string) error {
 		return cmdMCPInstall(args[1:])
 	}
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	return mcp.Serve(os.Stdin, os.Stdout, Version)
@@ -889,11 +904,8 @@ func cmdMCPInstall(args []string) error {
 	command := fs.String("command", "", "command to invoke (default: this binary's absolute path)")
 	printOnly := fs.Bool("print", false, "print the mcpServers JSON snippet to stdout and write nothing")
 	force := fs.Bool("force", false, "with --path: overwrite an existing server entry with the same name")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
-	}
-	if fs.NArg() > 0 {
-		return fmt.Errorf("mcp install: unexpected argument %q", fs.Arg(0))
 	}
 	if *printOnly && *pathFlag != "" {
 		return fmt.Errorf("mcp install: --print and --path are exclusive (--print writes nothing)")
@@ -1019,7 +1031,7 @@ func mergeMCPConfig(existing []byte, name, command string, force bool) ([]byte, 
 func cmdHealthcheck(args []string) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	addr := fs.String("addr", defaultAddr, "serve address to probe (matches `feelc serve --addr`)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	host, port, err := net.SplitHostPort(*addr)
@@ -1080,7 +1092,7 @@ func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	rulesPath := fs.String("rules", "", "path to the .rules file")
 	asJSON := fs.Bool("json", false, "JSON output format")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" {
@@ -1125,7 +1137,7 @@ func cmdRun(args []string) error {
 	decision := fs.String("decision", "", "name of the decision to evaluate")
 	inputJSON := fs.String("input", "{}", "input data in JSON format")
 	asJSON := fs.Bool("json", false, "JSON output format")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" || *decision == "" {
@@ -1169,7 +1181,7 @@ func cmdExplain(args []string) error {
 	decision := fs.String("decision", "", "name of the decision to explain")
 	inputJSON := fs.String("input", "{}", "input data in JSON format")
 	asJSON := fs.Bool("json", false, "JSON output format")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *rulesPath == "" || *decision == "" {
