@@ -18,6 +18,7 @@ import (
 	"github.com/maxgfr/feelc/internal/diag"
 	"github.com/maxgfr/feelc/internal/ir"
 	"github.com/maxgfr/feelc/internal/model"
+	"github.com/maxgfr/feelc/internal/typecheck"
 	"github.com/maxgfr/feelc/internal/units"
 )
 
@@ -75,16 +76,67 @@ func Compile(m *model.Model) (*ir.CompiledModel, error) {
 		}
 		cm.Decisions = append(cm.Decisions, dec)
 	}
+	if err := checkTypes(m, cm); err != nil {
+		return nil, err
+	}
 	if err := checkUnits(cm, inputUnits); err != nil {
 		return nil, err
 	}
+	for _, d := range m.Decisions {
+		stated, err := units.Parse(d.Unit)
+		if err != nil {
+			return nil, diag.Wrap(diag.CodeDecisionHead, d.Line, fmt.Sprintf("decision %q unit", d.Name), err)
+		}
+		// Without units in the expression there is nothing to compare: constants go with every unit.
+		if got := cm.Units[d.Name]; got != "" && d.Unit != "" && got != stated.String() {
+			return nil, diag.Newf(diag.CodeUnsupported, d.Line, "decision %q is declared in %q, but its expression gives %q", d.Name, stated.String(), got)
+		}
+	}
 	return cm, nil
+}
+
+// checkTypes refuses a comparison between two types, which no value can satisfy, and an expression that
+// gives another type than its decision declares: the tables that read the decision rely on that type.
+func checkTypes(m *model.Model, cm *ir.CompiledModel) error {
+	if err := typecheck.Check(cm); err != nil {
+		return err
+	}
+	c := typecheck.New(cm)
+	for _, d := range m.Decisions {
+		if d.Expr == nil {
+			continue // literalOutputs checked the cells of a table
+		}
+		got, err := c.Decision(d.Name)
+		if err != nil {
+			return err
+		}
+		want := typecheck.Context // a declared `type`: outputColumns refused the others
+		if _, isContext := m.Type(d.TypeName); !isContext {
+			want = typecheck.Of(irType(model.Type(d.TypeName)))
+		}
+		if got = got &^ typecheck.List; got != want && got != typecheck.Null { // a list goes by the type of its items
+			return diag.Newf(diag.CodeType, d.Expr.Line, "decision %q is declared %s, but its expression gives a %s", d.Name, d.TypeName, got).
+				WithSuggestion("declare it `: " + got.String() + "`, or fix the expression")
+		}
+	}
+	return nil
 }
 
 // checkDuplicates refuses a name declared twice: only one of the two would be used, silently. Inputs and
 // decisions share one namespace (an expression refers to either by its bare name).
 func checkDuplicates(m *model.Model) error {
 	names, types, bkms := map[string]int{}, map[string]int{}, map[string]int{}
+	fields := func(of []model.Field, where string, line int) error {
+		seen := map[string]bool{}
+		for _, f := range of {
+			if seen[f.Name] {
+				return diag.Newf(diag.CodeDuplicate, line, "%s: %q is given twice", where, f.Name).
+					WithSuggestion("rename or remove one of the two")
+			}
+			seen[f.Name] = true
+		}
+		return nil
+	}
 	add := func(seen map[string]int, name string, line int) error {
 		if first, ok := seen[name]; ok {
 			return diag.Newf(diag.CodeDuplicate, line, "%q is already declared on line %d", name, first).
@@ -102,9 +154,15 @@ func checkDuplicates(m *model.Model) error {
 		if err := add(types, t.Name, t.Line); err != nil {
 			return err
 		}
+		if err := fields(t.Fields, fmt.Sprintf("type %q", t.Name), t.Line); err != nil {
+			return err
+		}
 	}
 	for _, b := range m.BKMs {
 		if err := add(bkms, b.Name, b.Line); err != nil {
+			return err
+		}
+		if err := fields(b.Params, fmt.Sprintf("bkm %q", b.Name), b.Line); err != nil {
 			return err
 		}
 	}
@@ -117,10 +175,17 @@ func checkDuplicates(m *model.Model) error {
 }
 
 func compileDecision(m *model.Model, valid map[string]bool, bkms map[string]model.BKM, d model.Decision) (ir.Decision, error) {
+	if d.Unit != "" && d.Expr == nil {
+		return ir.Decision{}, diag.Newf(diag.CodeUnsupported, d.Line, "decision %q: only an expression can state its unit", d.Name).
+			WithSuggestion("remove the unit")
+	}
 	if d.Bracket != "" {
 		return compileBracket(valid, bkms, d)
 	}
 	if d.Expr != nil {
+		if _, _, err := outputColumns(m, d); err != nil {
+			return ir.Decision{}, err
+		}
 		// Applicability: gate the expression so a non-applicable case yields a non-applicable value
 		// (ADR 0013). Lowered to `if C then E else NA` (or the negation), reusing emitIf — the NA
 		// sentinel becomes a non-applicable constant, so the VM and codec need no special path.
@@ -313,6 +378,10 @@ func compileBracket(valid map[string]bool, bkms map[string]model.BKM, d model.De
 		ct, err := normalizeCell(r.Conds[0], valid, bkms, d.Name)
 		if err != nil {
 			return ir.Decision{}, err
+		}
+		if ct.Negate {
+			return ir.Decision{}, diag.Newf(diag.CodeUnsupported, r.Line,
+				"bracket decision %q: a tranche must be a range `[lo..hi)` or `>= lo`, without `not`", d.Name)
 		}
 		rate, err := literalValue(r.Outputs[0].Node)
 		if err != nil || rate.Tag != ir.TagNumber {

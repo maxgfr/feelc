@@ -89,7 +89,8 @@ bare number. The engine never reads the clock — pass "today" as an input.
 
 A numeric input/decision may carry a unit: `input salary : number >= 0 unit "EUR/month"`. Units are
 checked at compile time (dimensional analysis: `EUR + EUR/month` is rejected); runtime values stay plain
-decimals. Money = `number unit "<currency>"`.
+decimals. Money = `number unit "<currency>"`. Values of two types are never converted nor compared:
+`true` in a column of strings, or `x = "1"` for a number, does not compile.
 
 ## Progressive brackets (marginal-rate schedules)
 

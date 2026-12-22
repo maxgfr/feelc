@@ -305,20 +305,37 @@ func parseInput(t string, no int) (model.Input, error) {
 	// like `in {"unit price", "qty"}`).
 	unit := ""
 	if mt == model.TypeNumber {
-		if idx := strings.Index(domain, "unit "); idx >= 0 {
-			u, ok := firstQuoted(domain[idx:])
-			if !ok {
-				return model.Input{}, diag.New(diag.CodeInputSyntax, no, `input unit must be quoted, e.g. unit "EUR/month"`)
-			}
-			_, after, _ := strings.Cut(domain[idx:], `"`+u+`"`)
-			if after = strings.TrimSpace(after); after != "" {
-				return model.Input{}, diag.Newf(diag.CodeInputSyntax, no, "unexpected %q after the unit (a domain goes before it)", after)
-			}
-			unit = u
-			domain = strings.TrimSpace(domain[:idx])
+		if domain, unit, err = splitUnit(domain, diag.CodeInputSyntax, no); err != nil {
+			return model.Input{}, err
 		}
 	}
 	return model.Input{Name: name, Type: mt, Domain: domain, Unit: unit, Line: no}, nil
+}
+
+// splitUnit takes the trailing `unit "..."` off s.
+func splitUnit(s, code string, no int) (rest, unit string, err error) {
+	idx := strings.Index(s, "unit ")
+	if idx < 0 {
+		return s, "", nil
+	}
+	unit, ok := firstQuoted(s[idx:])
+	if !ok {
+		return "", "", diag.New(code, no, `a unit must be quoted, e.g. unit "EUR/month"`)
+	}
+	_, after, _ := strings.Cut(s[idx:], `"`+unit+`"`)
+	if after = strings.TrimSpace(after); after != "" {
+		return "", "", diag.Newf(code, no, "unexpected %q after the unit (a domain goes before it)", after)
+	}
+	return strings.TrimSpace(s[:idx]), unit, nil
+}
+
+// splitDecisionType reads what follows the `:` of a decision: a type name and, for a number, its unit.
+func splitDecisionType(s string, no int) (typeName, unit string, err error) {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, string(model.TypeNumber)+" ") {
+		return s, "", nil // resolved by the compiler
+	}
+	return splitUnit(s, diag.CodeDecisionHead, no)
 }
 
 func (p *parser) parseDecision(header string, no, indent int) (model.Decision, error) {
@@ -338,9 +355,12 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 		return dec, diag.New(diag.CodeDecisionHead, no, "expected decision header `decision name : type {`")
 	}
 	dec.Name = strings.TrimSpace(name)
-	dec.TypeName = strings.TrimSpace(typ) // builtin or declared context type: resolved by the compiler
-	p.i++                                 // consume the header (the trailing `{` was already validated above)
-	seen := map[string]int{}              // line of each clause: a second one would replace the first
+	var err error
+	if dec.TypeName, dec.Unit, err = splitDecisionType(typ, no); err != nil {
+		return dec, err
+	}
+	p.i++                    // consume the header (the trailing `{` was already validated above)
+	seen := map[string]int{} // line of each clause: a second one would replace the first
 
 	for p.i < len(p.lines) {
 		ln := p.lines[p.i]
@@ -352,7 +372,7 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 		lineIndent := indentOf(ln.text)
 		if t == "}" {
 			p.i++
-			return dec, checkDecisionBody(dec)
+			return dec, checkDecisionBody(dec, seen)
 		}
 		if c := clause(t); c != "" {
 			if first, ok := seen[c]; ok {
@@ -421,8 +441,18 @@ func clause(t string) string {
 	return ""
 }
 
-// checkDecisionBody refuses a body holding two definitions, one of which would be ignored.
-func checkDecisionBody(d model.Decision) error {
+// checkDecisionBody refuses a body holding two definitions, or a clause its kind of decision does not read:
+// one of them would be ignored. seen holds the line of each clause.
+func checkDecisionBody(d model.Decision, seen map[string]int) error {
+	ignored := func(why string, clauses ...string) error {
+		for _, c := range clauses {
+			if line, ok := seen[c]; ok {
+				return diag.Newf(diag.CodeDecisionBody, line, "decision %q: `%s` has no effect here, %s", d.Name, c, why).
+					WithSuggestion("remove the line")
+			}
+		}
+		return nil
+	}
 	clash := ""
 	switch {
 	case d.Bracket != "" && d.Expr != nil:
@@ -431,6 +461,12 @@ func checkDecisionBody(d model.Decision) error {
 		clash = "`bracket:` and `applicable if`"
 	case d.Expr != nil && len(d.Rules) > 0:
 		clash = "`= expression` and table rules"
+	case d.Bracket != "":
+		return ignored("a bracket is computed from its input alone", "needs:", "hit:", "priority:")
+	case d.Expr != nil:
+		return ignored("the result is the expression", "needs:", "hit:", "priority:")
+	case d.HitPolicy != "" && d.HitPolicy != "priority" && d.HitPolicy != "output order":
+		return ignored("only `hit: priority` and `hit: output order` rank the outputs", "priority:")
 	default:
 		return nil
 	}
@@ -505,6 +541,10 @@ func parseExprDecision(t string, no int) (model.Decision, error) {
 		return model.Decision{}, diag.Newf(diag.CodeDecisionHead, no,
 			"decision %q: expected `{` (table) or `= expression`", name)
 	}
+	typeName, unit, err := splitDecisionType(typeName, no)
+	if err != nil {
+		return model.Decision{}, err
+	}
 	exprSrc = strings.TrimSpace(exprSrc)
 	// Bounded-quantifier sugar is expanded to a plain FEEL AND/OR chain BEFORE parsing (ADR 0025);
 	// the original text is kept as Src for traceability, the expanded form drives the AST.
@@ -520,7 +560,8 @@ func parseExprDecision(t string, no int) (model.Decision, error) {
 	}
 	return model.Decision{
 		Name:     name,
-		TypeName: strings.TrimSpace(typeName),
+		TypeName: typeName,
+		Unit:     unit,
 		Expr:     &model.Cell{Src: exprSrc, Node: node, Line: no},
 		Line:     no,
 	}, nil

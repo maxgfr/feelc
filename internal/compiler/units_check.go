@@ -45,9 +45,7 @@ func (c *unitChecker) unitOf(name string, line int) (units.Unit, error) {
 		return units.Unit{}, nil // unknown name: dimensionless (existence is checked elsewhere)
 	}
 	if c.inProgress[name] {
-		// Cycle guard: decision-on-decision cycles are only detected at RUNTIME (vm.go), not at
-		// compile time, so this guard is load-bearing — break the descent on a back-edge and treat
-		// it as dimensionless (a cyclic model fails later at evaluation anyway).
+		// The type check refused cycles before this one runs: this only keeps the descent finite.
 		return units.Unit{}, nil
 	}
 	c.inProgress[name] = true

@@ -53,7 +53,7 @@ func format(m *model.Model, src []string) string {
 	}
 	for _, d := range m.Decisions {
 		if d.Expr != nil && d.Expr.Line == d.Line {
-			lines[d.Line] = fmt.Sprintf("decision %s : %s = %s", d.Name, d.TypeName, d.Expr.Src)
+			lines[d.Line] = fmt.Sprintf("decision %s : %s = %s", d.Name, typeText(d), d.Expr.Src)
 		} else {
 			blocks[d.Line] = d
 		}
@@ -85,7 +85,7 @@ func format(m *model.Model, src []string) string {
 		d, isBlock := blocks[no]
 		switch {
 		case isBlock:
-			f.add(keep(fmt.Sprintf("decision %s : %s {", d.Name, d.TypeName), code), comment)
+			f.add(keep(fmt.Sprintf("decision %s : %s {", d.Name, typeText(d)), code), comment)
 			f.body(false, decisionWriter(d, f.src))
 		case kind == "model":
 			f.modelBlock(code, comment)
@@ -188,6 +188,13 @@ func inputLine(code string, nameW int) string {
 	}
 	rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(spec), typ))
 	return strings.TrimSpace("input " + pad(strings.TrimSpace(name), nameW) + " : " + typ + " " + rest)
+}
+
+func typeText(d model.Decision) string {
+	if d.Unit != "" {
+		return d.TypeName + ` unit "` + d.Unit + `"`
+	}
+	return d.TypeName
 }
 
 func typeLine(t model.TypeDecl) string {

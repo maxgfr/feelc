@@ -24,6 +24,7 @@ import (
 
 	"github.com/maxgfr/feelc/internal/decimal"
 	"github.com/maxgfr/feelc/internal/ir"
+	"github.com/maxgfr/feelc/internal/typecheck"
 )
 
 // gridBudget bounds the size of the atomic grid (anti-explosion guard).
@@ -87,8 +88,16 @@ func (r *Report) Blockers() int {
 // Verify analyzes all decision tables of a compiled model.
 func Verify(cm *ir.CompiledModel) *Report {
 	rep := &Report{}
+	types := typecheck.New(cm)
 	for i := range cm.Decisions {
 		d := &cm.Decisions[i]
+		// The compiler refuses these. A model compiled elsewhere (.ir.bin) comes with what its compiler let
+		// through, and no proof holds on values that are never equal.
+		if _, err := types.Decision(d.Name); err != nil {
+			rep.add(Finding{Decision: d.Name, Kind: KindNotVerifiable, Severity: SevError,
+				Message: "nothing can be proven: " + err.Error()})
+			continue
+		}
 		if d.Kind == ir.KindTable {
 			verifyTable(cm, d, rep)
 		}
@@ -135,7 +144,12 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 	dims := make([]dim, len(t.Inputs))
 	size := 1
 	for j, col := range t.Inputs {
-		dm := buildDim(col, t.Rules, j, cm.Domains[col])
+		dm, err := buildDim(col, t.Rules, j, cm.Domains[col])
+		if err != nil {
+			rep.add(Finding{Decision: d.Name, Kind: KindNotVerifiable, Severity: SevWarning,
+				Message: fmt.Sprintf("the bounds of column %q are too far apart to be tested — not proven: %v", col, err)})
+			return
+		}
 		dims[j] = dm
 		size *= len(dm.witnesses)
 		if size > gridBudget {
@@ -197,7 +211,7 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 		}
 		if len(covering) == 0 {
 			allCovered = false
-			if singleHit && gaps < maxWitnessesPerKind {
+			if singleHit && gaps < maxWitnessesPerKind && (len(dims) > 0 || t.Default == nil) {
 				sev, msg := SevError, "case not covered by any rule (completeness gap)"
 				if t.Default != nil {
 					sev, msg = SevWarning, "case not covered by an explicit rule (caught by the `default` line)"
@@ -248,6 +262,12 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 	// Subsumption: redundant rule (region included in another, identical output).
 	if trackSub {
 		reportSubsumption(d.Name, t, subset, everCovers, rep)
+	}
+
+	if t.Default != nil && !singleHit {
+		rep.add(Finding{Decision: d.Name, Kind: KindUnreachableDefault, Severity: SevInfo,
+			Message: "`default` line never used: this hit policy gives an empty result when no rule matches"})
+		return
 	}
 
 	// Useless `default` line. allCovered only proves the rules tile the DECLARED (non-null) domain;
@@ -396,7 +416,7 @@ func outputsEqual(a, b []ir.Value) bool {
 
 // --- dimension construction ---
 
-func buildDim(col string, rules []ir.Rule, idx int, dom ir.Domain) dim {
+func buildDim(col string, rules []ir.Rule, idx int, dom ir.Domain) (dim, error) {
 	var nums []*apd.Decimal
 	strVals := map[string]bool{}
 	hasNum, hasStr, hasBool := false, false, false
@@ -462,15 +482,16 @@ func buildDim(col string, rules []ir.Rule, idx int, dom ir.Domain) dim {
 		// neighbours (1.5, 0, 4) the way numericWitnesses does for a continuous range — those are illegal
 		// inputs and would be reported as false completeness gaps, and a rule that matches only outside
 		// the set must surface as a dead rule, not be "covered" by a fabricated point.
-		return dim{col: col, witnesses: numericEnumWitnesses(dom)}
+		return dim{col: col, witnesses: numericEnumWitnesses(dom)}, nil
 	case hasNum:
-		return dim{col: col, witnesses: numericWitnesses(nums, dom)}
+		w, err := numericWitnesses(nums, dom)
+		return dim{col: col, witnesses: w}, err
 	case hasBool:
-		return dim{col: col, witnesses: []ir.Value{ir.Bool(false), ir.Bool(true)}}
+		return dim{col: col, witnesses: []ir.Value{ir.Bool(false), ir.Bool(true)}}, nil
 	case hasStr:
-		return dim{col: col, witnesses: discreteWitnesses(strVals, dom)}
+		return dim{col: col, witnesses: discreteWitnesses(strVals, dom)}, nil
 	default:
-		return dim{col: col, witnesses: []ir.Value{ir.Null()}} // free column (always Any)
+		return dim{col: col, witnesses: []ir.Value{ir.Null()}}, nil // free column (always Any)
 	}
 }
 
@@ -498,20 +519,28 @@ func numericEnumWitnesses(dom ir.Domain) []ir.Value {
 	return out
 }
 
-func numericWitnesses(cuts []*apd.Decimal, dom ir.Domain) []ir.Value {
+func numericWitnesses(cuts []*apd.Decimal, dom ir.Domain) ([]ir.Value, error) {
 	pts := sortUnique(cuts)
 	if len(pts) == 0 {
 		if dom.Kind == ir.DomNumeric && !dom.LoInf {
-			return []ir.Value{ir.Num(dom.Lo.Num)}
+			return []ir.Value{ir.Num(dom.Lo.Num)}, nil
 		}
-		return []ir.Value{ir.Num(decimal.FromInt(0))}
+		return []ir.Value{ir.Num(decimal.FromInt(0))}, nil
 	}
-	var cand []*apd.Decimal
-	cand = append(cand, pts...)
+	// Computed without rounding: a bound can have more digits than the 34 of decimal.Ctx, and a rounded
+	// point between two of them can fall on one of them, which leaves the interval untested.
+	exact := apd.MakeErrDecimal(apd.BaseContext.WithPrecision(0))
+	cand := append([]*apd.Decimal(nil), pts...)
 	for i := 0; i+1 < len(pts); i++ {
-		cand = append(cand, midpoint(pts[i], pts[i+1]))
+		mid := new(apd.Decimal)
+		exact.Mul(mid, exact.Add(mid, pts[i], pts[i+1]), apd.New(5, -1))
+		cand = append(cand, mid)
 	}
-	cand = append(cand, sub1(pts[0]), add1(pts[len(pts)-1]))
+	one := decimal.FromInt(1)
+	cand = append(cand, exact.Sub(new(apd.Decimal), pts[0], one), exact.Add(new(apd.Decimal), pts[len(pts)-1], one))
+	if err := exact.Err(); err != nil {
+		return nil, err
+	}
 
 	var out []ir.Value
 	seen := map[string]bool{}
@@ -526,7 +555,7 @@ func numericWitnesses(cuts []*apd.Decimal, dom ir.Domain) []ir.Value {
 		seen[k] = true
 		out = append(out, ir.Num(c))
 	}
-	return out
+	return out, nil
 }
 
 func discreteWitnesses(strVals map[string]bool, dom ir.Domain) []ir.Value {
@@ -553,6 +582,22 @@ func discreteWitnesses(strVals map[string]bool, dom ir.Domain) []ir.Value {
 	return out
 }
 
+// InDomain reports whether v is one of the values of dom.
+func InDomain(dom ir.Domain, v ir.Value) bool {
+	switch dom.Kind {
+	case ir.DomNumeric:
+		return v.Tag == ir.TagNumber && inNumericDomain(dom, v.Num)
+	case ir.DomEnum:
+		for _, e := range dom.Enum {
+			if ir.ValueEq(e, v) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
 func inNumericDomain(dom ir.Domain, v *apd.Decimal) bool {
 	if dom.Kind != ir.DomNumeric {
 		return true
@@ -575,10 +620,7 @@ func inNumericDomain(dom ir.Domain, v *apd.Decimal) bool {
 // --- grid enumeration ---
 
 func eachPoint(dims []dim, fn func([]ir.Value) error) error {
-	if len(dims) == 0 {
-		return nil
-	}
-	idx := make([]int, len(dims))
+	idx := make([]int, len(dims)) // no column: one point, the empty one
 	point := make([]ir.Value, len(dims))
 	for {
 		for j := range dims {
@@ -614,26 +656,6 @@ func sortUnique(xs []*apd.Decimal) []*apd.Decimal {
 		}
 	}
 	return out
-}
-
-func midpoint(a, b *apd.Decimal) *apd.Decimal {
-	sum := new(apd.Decimal)
-	decimal.Ctx.Add(sum, a, b)
-	mid := new(apd.Decimal)
-	decimal.Ctx.Quo(mid, sum, decimal.FromInt(2))
-	return mid
-}
-
-func sub1(a *apd.Decimal) *apd.Decimal {
-	r := new(apd.Decimal)
-	decimal.Ctx.Sub(r, a, decimal.FromInt(1))
-	return r
-}
-
-func add1(a *apd.Decimal) *apd.Decimal {
-	r := new(apd.Decimal)
-	decimal.Ctx.Add(r, a, decimal.FromInt(1))
-	return r
 }
 
 // --- formatage ---

@@ -15,11 +15,11 @@ input <name> : <type> [<domain>]
 type <Name> = context { <field>: <type>, ... }      # optional
 bkm <name>(<p>:<type>, ...): <type> = <FEEL expr>    # optional
 
-decision <name> : <type> = <FEEL expr>               # literal-expression decision
+decision <name> : <type> [unit "<unit>"] = <FEEL expr>   # literal-expression decision
 decision <name> : <type> {                            # decision table
   needs: <a>, <b>, ...
   hit: <policy>
-  priority: <v1>, <v2>, ...                          # only if hit: priority
+  priority: <v1>, <v2>, ...                          # only if hit: priority or output order
   <cond> | <cond> => <output> | <output>
   default        => <output> | <output>              # optional
 }
@@ -47,7 +47,8 @@ are literal numbers, and a domain is checked by `verify`, not when a decision ru
 
 A numeric input may carry an optional **unit**: `input salary : number >= 0 unit "EUR/month"`. Units
 are checked at compile time (dimensional analysis: `EUR + EUR/month` is rejected) and are a type-level
-concern only — runtime values stay plain decimals. Money = `number unit "<currency>"`. See
+concern only — runtime values stay plain decimals. Money = `number unit "<currency>"`. A number expression may
+state the unit it gives, `decision net : number unit "EUR" = …`: another one is an error. See
 [ADR 0012](adr/0012-units.md).
 
 ### Annotations (optional)
@@ -93,6 +94,16 @@ A **condition** cell is a FEEL *unary test*: `-` (any), literal (`580`, `"urban"
 negation (`not(<test>)`), or a free expression referencing `?`/other columns (compiled to
 bytecode, called *Op=Prog*, non-geometric). An **output** cell is a literal. A whole-cell
 **percent literal** (`30%`) is the exact decimal `0.30`.
+
+**Types are never converted.** A cell, or a comparison in an expression, between two types (`true` in a column
+of strings, `x = "1"` for a number) can match nothing and is an error, whether the column is an input or
+another decision. A date column is tested with a date: `? >= date("2026-01-31")`.
+
+### What a decision does not read
+
+A clause without effect is an error too: `needs:`, `hit:` or `priority:` next to an expression or a `bracket:`,
+`priority:` with a policy that does not rank the outputs. So are a field given twice in a `context`, a parameter
+given twice in a `bkm`, and decisions that depend on each other in a circle.
 
 ## Errors
 

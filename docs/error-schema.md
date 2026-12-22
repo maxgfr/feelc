@@ -77,8 +77,8 @@ Consumed by the skill: these codes are a contract. Sources: `internal/diag/diag.
 | CMP006 | COLLECT constraint not satisfied                  |
 | CMP007 | construct outside the v2 subset                   |
 | CMP008 | literal expected                                  |
-| CMP009 | name, or `default` line, declared twice           |
-| CMP010 | table output of another type than declared        |
+| CMP009 | name, field, parameter or `default` line given twice |
+| CMP010 | value of another type than declared or compared with |
 
 ## Scope
 

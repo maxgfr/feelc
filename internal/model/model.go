@@ -73,6 +73,7 @@ type Rule struct {
 type Decision struct {
 	Name          string
 	TypeName      string // "number"/"string"/"boolean" or a declared context type name
+	Unit          string // unit stated after the type (`: number unit "EUR" = …`), checked against the inferred one
 	Needs         []string
 	HitPolicy     string
 	Priority      []Cell // ordered output values (PRIORITY), from highest priority to lowest
