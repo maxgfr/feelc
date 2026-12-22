@@ -27,7 +27,7 @@ checksum:
   name_template: "checksums.txt"
 
 changelog:
-  # semantic-release fournit les notes de version ; goreleaser ne régénère pas de changelog.
+  # semantic-release writes the release notes; goreleaser generates no changelog.
   disable: true
 
 release:
