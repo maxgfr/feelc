@@ -146,3 +146,24 @@ func TestIngestPromptSync(t *testing.T) {
 		}
 	}
 }
+
+// The operator's key goes only where the operator pointed it: a request that names another base URL
+// must bring its own key, or anyone who can reach the server could have the key sent to a host of theirs.
+func TestResolveEnvKeyNotSentToRequestBaseURL(t *testing.T) {
+	for _, env := range []string{"ANTHROPIC_API_KEY", "FEELC_LLM_API_KEY"} {
+		t.Run(env, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv(env, "sk-from-env")
+			if _, err := Resolve(Config{BaseURL: "https://elsewhere.example"}); err != ErrNotConfigured {
+				t.Fatalf("env key with a base URL from the request: got %v, want ErrNotConfigured", err)
+			}
+			if _, err := Resolve(Config{BaseURL: "https://elsewhere.example", APIKey: "own"}); err != nil {
+				t.Fatalf("own key with its own base URL: %v", err)
+			}
+			t.Setenv("FEELC_LLM_BASE_URL", "https://proxy.example")
+			if _, err := Resolve(Config{BaseURL: "https://proxy.example"}); err != nil {
+				t.Fatalf("the operator's own base URL: %v", err)
+			}
+		})
+	}
+}

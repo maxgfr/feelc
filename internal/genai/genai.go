@@ -78,12 +78,20 @@ const (
 
 // Resolve fills defaults from the environment and returns a ready Provider, or ErrNotConfigured.
 // Env: FEELC_LLM_PROVIDER, FEELC_LLM_MODEL, FEELC_LLM_BASE_URL, FEELC_LLM_API_KEY, ANTHROPIC_API_KEY.
+//
+// The environment's key is used only at the environment's base URL (or the provider's default): a
+// request that names another base URL must bring its own key, otherwise anyone who can reach the
+// server could have the operator's key sent to a host of their choosing.
 func Resolve(cfg Config) (Provider, error) {
+	ownBaseURL := cfg.BaseURL != "" && cfg.BaseURL != os.Getenv("FEELC_LLM_BASE_URL")
 	if cfg.Provider == "" {
 		cfg.Provider = envOr("FEELC_LLM_PROVIDER", "anthropic")
 	}
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = os.Getenv("FEELC_LLM_BASE_URL")
+	}
+	if cfg.APIKey == "" && ownBaseURL {
+		return nil, ErrNotConfigured
 	}
 	if cfg.APIKey == "" {
 		cfg.APIKey = os.Getenv("FEELC_LLM_API_KEY")

@@ -4,7 +4,8 @@
 
 - Request bodies are JSON unless noted "raw `.rules`"; every body is capped at **8 MiB** (`413` beyond).
 - **CORS** is reflected only for loopback origins — the API proxies the user's LLM key, so it is a
-  local / trusted-host tool (the write endpoints are off unless `serve --project --allow-edit`).
+  local / trusted-host tool (the write endpoints are off unless `serve --project --allow-edit`). Without
+  `--auth-token`, the AI, module-write and admin endpoints answer `403` to a browser request from another site.
 - Common status codes: `422` a compile error (structured [`diag.Error`](error-schema.md) body) or an
   evaluation error; `503` no model loaded yet; `501` no LLM configured; `404` route not available in the
   current mode; `502` an upstream LLM call failed.

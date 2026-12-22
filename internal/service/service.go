@@ -137,31 +137,31 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/decisions/{key}/explain", s.handleExplain)
 	mux.HandleFunc("POST /v1/evaluate", s.handleEvaluate)
 	mux.HandleFunc("GET /v1/model", s.handleModel)
-	mux.HandleFunc("POST /v1/model", s.handleModelCandidate)              // model info (name/inputs/decisions) of a CANDIDATE source
-	mux.HandleFunc("GET /v1/source", s.handleSource)                      // current .rules source (web editor)
-	mux.HandleFunc("POST /v1/verify", s.handleVerifyCandidate)            // verify a CANDIDATE source (without swap)
-	mux.HandleFunc("POST /v1/check", s.handleCheckCandidate)              // check claims against a CANDIDATE source
-	mux.HandleFunc("POST /v1/chat", s.handleChat)                         // AI authoring: NL conversation -> .rules draft
-	mux.HandleFunc("POST /v1/ingest", s.handleIngest)                     // AI ingestion: spec -> draft -> verify -> repair loop
-	mux.HandleFunc("POST /v1/assist", s.handleAssist)                     // one-shot AI tasks: explain | tests
-	mux.HandleFunc("POST /v1/run", s.handleRun)                           // evaluate a CANDIDATE source (without swap)
-	mux.HandleFunc("POST /v1/graph", s.handleGraph)                       // DRG of a CANDIDATE source (mermaid/dot/json)
-	mux.HandleFunc("POST /v1/trace", s.handleTrace)                       // source<->rule traceability + coverage of a CANDIDATE
-	mux.HandleFunc("POST /v1/required", s.handleRequired)                 // inputs a decision transitively needs (question-flow)
-	mux.HandleFunc("GET /v1/project", s.handleProject)                    // project manifest + module list (404 in single-file mode)
-	mux.HandleFunc("GET /v1/project/health", s.handleProjectHealth)       // aggregated project verification report
-	mux.HandleFunc("POST /v1/project/verify", s.handleProjectVerify)      // verify a CANDIDATE multi-module project (no swap)
-	mux.HandleFunc("GET /v1/project/graph", s.handleProjectGraph)         // cross-module DRG of the merged model
-	mux.HandleFunc("POST /v1/project/chat", s.handleProjectChat)          // project-aware AI authoring (lexical retrieval)
-	mux.HandleFunc("GET /v1/modules", s.handleModules)                    // per-module summary (name, hash, blocker count)
-	mux.HandleFunc("GET /v1/modules/{name}/source", s.handleModuleSource) // a module's .rules source
-	mux.HandleFunc("PUT /v1/modules/{name}/source", s.handlePutModule)    // edit + persist a module (golden rule)
-	mux.HandleFunc("POST /v1/modules", s.handleCreateModule)              // create a module {name, source}
-	mux.HandleFunc("DELETE /v1/modules/{name}", s.handleDeleteModule)     // delete a module
-	mux.HandleFunc("POST /v1/admin/reload", s.handleReload)
-	mux.HandleFunc("POST /v1/admin/rollback", s.handleRollback) // republish the previous model version (single-file mode)
-	mux.HandleFunc("GET /v1/stats", s.handleStats)              // candidate-compile cache hit rate + project size (observability)
-	mux.HandleFunc("GET /metrics", s.handleMetrics)             // Prometheus-style request + cache counters
+	mux.HandleFunc("POST /v1/model", s.handleModelCandidate)                       // model info (name/inputs/decisions) of a CANDIDATE source
+	mux.HandleFunc("GET /v1/source", s.handleSource)                               // current .rules source (web editor)
+	mux.HandleFunc("POST /v1/verify", s.handleVerifyCandidate)                     // verify a CANDIDATE source (without swap)
+	mux.HandleFunc("POST /v1/check", s.handleCheckCandidate)                       // check claims against a CANDIDATE source
+	mux.HandleFunc("POST /v1/chat", s.sameSite(s.handleChat))                      // AI authoring: NL conversation -> .rules draft
+	mux.HandleFunc("POST /v1/ingest", s.sameSite(s.handleIngest))                  // AI ingestion: spec -> draft -> verify -> repair loop
+	mux.HandleFunc("POST /v1/assist", s.sameSite(s.handleAssist))                  // one-shot AI tasks: explain | tests
+	mux.HandleFunc("POST /v1/run", s.handleRun)                                    // evaluate a CANDIDATE source (without swap)
+	mux.HandleFunc("POST /v1/graph", s.handleGraph)                                // DRG of a CANDIDATE source (mermaid/dot/json)
+	mux.HandleFunc("POST /v1/trace", s.handleTrace)                                // source<->rule traceability + coverage of a CANDIDATE
+	mux.HandleFunc("POST /v1/required", s.handleRequired)                          // inputs a decision transitively needs (question-flow)
+	mux.HandleFunc("GET /v1/project", s.handleProject)                             // project manifest + module list (404 in single-file mode)
+	mux.HandleFunc("GET /v1/project/health", s.handleProjectHealth)                // aggregated project verification report
+	mux.HandleFunc("POST /v1/project/verify", s.handleProjectVerify)               // verify a CANDIDATE multi-module project (no swap)
+	mux.HandleFunc("GET /v1/project/graph", s.handleProjectGraph)                  // cross-module DRG of the merged model
+	mux.HandleFunc("POST /v1/project/chat", s.sameSite(s.handleProjectChat))       // project-aware AI authoring (lexical retrieval)
+	mux.HandleFunc("GET /v1/modules", s.handleModules)                             // per-module summary (name, hash, blocker count)
+	mux.HandleFunc("GET /v1/modules/{name}/source", s.handleModuleSource)          // a module's .rules source
+	mux.HandleFunc("PUT /v1/modules/{name}/source", s.sameSite(s.handlePutModule)) // edit + persist a module (golden rule)
+	mux.HandleFunc("POST /v1/modules", s.sameSite(s.handleCreateModule))           // create a module {name, source}
+	mux.HandleFunc("DELETE /v1/modules/{name}", s.sameSite(s.handleDeleteModule))  // delete a module
+	mux.HandleFunc("POST /v1/admin/reload", s.sameSite(s.handleReload))
+	mux.HandleFunc("POST /v1/admin/rollback", s.sameSite(s.handleRollback)) // republish the previous model version (single-file mode)
+	mux.HandleFunc("GET /v1/stats", s.handleStats)                          // candidate-compile cache hit rate + project size (observability)
+	mux.HandleFunc("GET /metrics", s.handleMetrics)                         // Prometheus-style request + cache counters
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /readyz", s.handleReady)
 	if s.EnableUI {
@@ -800,7 +800,8 @@ func (s *Server) handleRollback(w http.ResponseWriter, _ *http.Request) {
 // corsMW supports a browser frontend WITHOUT exposing this local, secret-proxying API (the LLM
 // endpoints forward the user's key) to arbitrary websites. The embedded UI is same-origin and needs
 // no CORS headers at all; for a LOCAL cross-origin dev frontend we reflect the Origin only when it is
-// a loopback address. An internet page therefore cannot read responses nor make preflighted POSTs.
+// a loopback address. An internet page therefore cannot read responses nor make preflighted POSTs;
+// sameSite refuses the POSTs that need no preflight.
 func corsMW(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if o := r.Header.Get("Origin"); isLoopbackOrigin(o) {
@@ -815,6 +816,24 @@ func corsMW(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sameSite refuses a browser request made by a page of another site, for the endpoints that use the
+// operator's LLM key or change what is served. CORS alone does not stop those: a text/plain POST needs
+// no preflight, and the request takes effect even though the page cannot read the response. Loopback
+// origins (a local dev frontend) and clients that are not browsers pass. With a bearer token the token
+// is the gate: another site's page cannot present it.
+func (s *Server) sameSite(next http.HandlerFunc) http.HandlerFunc {
+	protection := http.NewCrossOriginProtection()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.authToken == "" && !isLoopbackOrigin(r.Header.Get("Origin")) {
+			if err := protection.Check(r); err != nil {
+				writeErr(w, http.StatusForbidden, "cross-site request refused")
+				return
+			}
+		}
+		next(w, r)
+	}
 }
 
 // isLoopbackOrigin reports whether an Origin header points at localhost/127.0.0.1/::1.

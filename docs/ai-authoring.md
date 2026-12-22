@@ -13,10 +13,12 @@ safe to ship: the output is auditable, replayable, and identical every run (see
 There is no feelc-hosted model. You connect **your own** provider, model and key:
 
 - **Anthropic** (Claude) or any **OpenAI-compatible** endpoint (`{provider, model, apiKey, baseURL?}`).
-- In the UI the key is entered in **⚙ settings** and kept in your browser's `localStorage`; it transits
-  only your local `feelc serve`, which forwards the request. It is never stored or logged server-side.
+- In the UI the key is entered in **⚙ settings** and kept encrypted in your browser (see
+  [CRYPTO.md](../CRYPTO.md) for what that does and does not protect); it transits only your local
+  `feelc serve`, which forwards the request. It is never stored or logged server-side.
 - Or set it in the environment: `ANTHROPIC_API_KEY`, or `FEELC_LLM_PROVIDER` / `FEELC_LLM_MODEL` /
-  `FEELC_LLM_API_KEY` / `FEELC_LLM_BASE_URL`.
+  `FEELC_LLM_API_KEY` / `FEELC_LLM_BASE_URL`. That key is sent only to `FEELC_LLM_BASE_URL` (or the
+  provider's default): a request that names another `baseURL` must bring its own `apiKey`.
 - **No key ⇒ the AI endpoints return `501`** and the rest of the engine keeps working fully. AI is
   additive, never required.
 
