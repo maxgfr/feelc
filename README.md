@@ -261,6 +261,27 @@ decision eligibility : Eligibility {
 }
 ```
 
+## Upgrading from 1.14 or earlier
+
+`verify` could call a table complete although it answers nothing for some inputs, or although two of its cells
+contradict each other. What the engine cannot fully interpret is now refused before anything is proven.
+
+| Refused now | What to change |
+|---|---|
+| A cell that no value of its column can match: `true` in a column of strings, `"18"` in a column of numbers, `"2026-01-31"` in a column of dates | Write a value of the declared type: `"true"`, `18`, `? = date("2026-01-31")`. |
+| An expression that compares, orders or adds two types, that gives a string in one branch and a number in the other, or that gives another type than its decision declares | Fix the expression or the declared type. |
+| The same field twice in a `context`, the same parameter twice in a `bkm` | Rename or remove one. Only the last one was kept. |
+| Decisions that depend on each other in a circle | Break the circle. They failed when they ran. |
+| A type that is not declared, a `unit` that contradicts the expression or that is written on a table, a `needs:`, `hit:` or `priority:` line that the decision does not read, a tranche in `not(…)` | Remove or fix it. It had no effect. |
+| In a project, a `uses` input declared with another type than the decision it is bound to | Declare the type of that decision. |
+| A claims file without `claims`, with an empty list, or with an unknown field (`claim`, `expected`), and a claim without `decision` or `expect`. The same goes for `POST /v1/check`, `/v1/ingest` and `feelc_check` | Fix the name. `null` can be expected. |
+| The same key twice in `--input`, in a claims file or in the file given to `mcp install --path` | Keep one. |
+
+- `verify` now reports a gap for a table without any rule, and next to a bound of more than 34 digits. A project
+  is `warnings` instead of `clean` when a module relies on a domain that the decision it is bound to may leave.
+- The `ETag` of a module is the hash of its text, not of the compiled model: a client that sends the `hash` of
+  `GET /v1/modules` as `If-Match` must send its `etag` instead.
+
 ## Upgrading from 1.13 or earlier
 
 A file or a call that was read and then partly ignored, or that crashed the verifier, is now an error. The
