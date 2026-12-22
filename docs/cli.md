@@ -39,11 +39,11 @@ on a compile error (see [error schema](error-schema.md)).
 ## Service
 
 ```sh
-feelc serve --rules <f.rules> [--addr :8080] [--watch] [--strict] [--ui]
-feelc serve --project <dir>   [--addr :8080] [--watch] [--strict] [--ui] [--allow-edit]
+feelc serve --rules <f.rules> [--addr 127.0.0.1:8080] [--watch] [--strict] [--ui]
+feelc serve --project <dir>   [--addr 127.0.0.1:8080] [--watch] [--strict] [--ui] [--allow-edit]
 feelc serve --ui              # start empty; author a model in the browser
-# opt-in hardening (any mode):  [--auth-token <tok>]  [--rate-limit <rps>]
-feelc healthcheck [--addr :8080]   # probe a running server's /readyz; exit 0 if ready, ≠0 otherwise
+# opt-in hardening (any mode):  [--auth-token <tok>]  [--rate-limit <rps>]  [--allow-host <name,…>]
+feelc healthcheck [--addr 127.0.0.1:8080]   # probe a running server's /readyz; exit 0 if ready, ≠0 otherwise
 feelc mcp                          # MCP server over stdio (JSON-RPC 2.0) — see mcp.md
 ```
 
@@ -57,11 +57,20 @@ to (re)load a model with verification blockers; `--ui` serves the embedded autho
 [HTTP API reference](http-api.md) for the routes. With `--ui`, configure your LLM in the browser or via the
 `ANTHROPIC_API_KEY` / `FEELC_LLM_*` environment variables (no key ⇒ AI endpoints return `501`).
 
-The default `--addr :8080` listens on **every network interface**, without authentication: anyone on the
-same network can then call the API, AI endpoints on your key included. Use `--addr 127.0.0.1:8080` to stay
-on this machine. For exposed deployments, hardening is **opt-in**: `--auth-token`
-(or `FEELC_AUTH_TOKEN`) requires `Authorization: Bearer <tok>` on every route except the health probes
-(missing/invalid ⇒ `401`); `--rate-limit <rps>` token-buckets requests per client IP (`429` over budget).
+### Listening beyond this machine
+
+The server listens on `127.0.0.1:8080`: this machine only. `--addr :8080` listens on every network interface
+(the Docker image sets it). Anyone who can reach the address can then call the API, AI endpoints on your key
+included, so set a token with it; without one, `serve` prints a warning at start.
+
+- `--auth-token` (or `FEELC_AUTH_TOKEN`) requires `Authorization: Bearer <tok>` on every route except the
+  health probes (missing/invalid ⇒ `401`).
+- Without a token, a request whose `Host` is not `localhost`, an IP address or the name in `--addr` gets
+  `403` (health probes excepted): a web page whose name is made to resolve to your machine (DNS rebinding)
+  is stopped there. Behind a reverse proxy, or for another container that uses a service name, list the
+  names with `--allow-host rules.example,feelc` (or `FEELC_ALLOW_HOST`).
+- `--rate-limit <rps>` token-buckets requests per client IP (`429` over budget).
+
 The server also shuts down gracefully on `SIGINT`/`SIGTERM` (draining in-flight requests).
 
 `feelc healthcheck` performs an HTTP `GET /readyz` on `--addr` (loopback) and exits `0` when the server is
@@ -74,4 +83,5 @@ or `curl`): the same static binary probes itself. Orchestrators (Kubernetes, ECS
 | Variable | Effect |
 |---|---|
 | `FEELC_MEMLIMIT` | Process memory ceiling in bytes (default 2 GiB; `GOMEMLIMIT` takes priority). |
-| `ANTHROPIC_API_KEY` / `FEELC_LLM_API_KEY` | Default LLM credential for `serve --ui` (overridable per request). |
+| `ANTHROPIC_API_KEY` / `FEELC_LLM_API_KEY` | Default LLM credential for `serve --ui` (overridable per request). Each is sent only to its own provider, see [AI authoring](ai-authoring.md). |
+| `FEELC_AUTH_TOKEN` / `FEELC_ALLOW_HOST` | Same as `serve --auth-token` / `--allow-host`. |

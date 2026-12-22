@@ -22,7 +22,7 @@ decision twice : number = n * 2`
 	spec := "Section 1: classify n into low or high.\n\nUnrelated paragraph about refunds within 30 days."
 	body, _ := json.Marshal(map[string]any{"rules": rules, "spec": spec})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/trace", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/trace", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -49,7 +49,7 @@ decision twice : number = n * 2`
 func TestTraceCompileError(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"rules": "not a valid model"})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/trace", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/trace", strings.NewReader(string(body))))
 	if rec.Code != 422 {
 		t.Fatalf("compile error should be 422, got %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -68,7 +68,7 @@ decision band : string {
 }`
 	body, _ := json.Marshal(map[string]any{"rules": rules, "decision": "band", "input": map[string]any{"n": 10}, "full": true})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/run", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/run", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}

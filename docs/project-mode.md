@@ -22,7 +22,7 @@ myproject/
 Serve it:
 
 ```sh
-feelc serve --project myproject [--addr :8080] [--watch] [--strict] [--ui]
+feelc serve --project myproject [--addr 127.0.0.1:8080] [--watch] [--strict] [--ui]
 ```
 
 `--project` is mutually exclusive with `--rules`. With no manifest, each `*.rules` file becomes a module
@@ -143,10 +143,15 @@ default container is **read-only**:
 
 ```sh
 docker build -t feelc .
-docker run --rm -p 8080:8080 -v "$PWD/myproject:/work" feelc            # read-only navigator + dashboard
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/myproject:/work" feelc            # read-only navigator + dashboard
 ```
 
-To enable in-browser editing on a trusted machine, bind to loopback and add `--allow-edit` (and make
+Inside the container the server listens on every interface (`--addr :8080`, set by the image), so what is
+exposed is what `-p` publishes: `-p 127.0.0.1:8080:8080` keeps it on this machine, `-p 8080:8080` opens it
+to the network and then needs `-e FEELC_AUTH_TOKEN=…`. A container that calls it by its service name needs
+the token too, or `-e FEELC_ALLOW_HOST=<name>`.
+
+To enable in-browser editing on a trusted machine, publish on loopback only and add `--allow-edit` (and make
 `/work` writable by uid 65532):
 
 ```sh

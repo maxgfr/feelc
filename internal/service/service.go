@@ -69,6 +69,10 @@ type Server struct {
 	// health probes (opt-in via `serve --auth-token` / FEELC_AUTH_TOKEN; empty = the default open behavior).
 	authToken string
 
+	// allowedHosts are the names the server answers to, besides localhost and IP addresses, while no
+	// authToken is set (see hostMW).
+	allowedHosts map[string]bool
+
 	// limiter, when non-nil, rate-limits per client IP (opt-in via `serve --rate-limit`).
 	limiter *rateLimiter
 
@@ -90,6 +94,19 @@ func New(reg *registry.Registry, log *audit.Logger, reload func() error) *Server
 
 // SetAuthToken enables bearer-token auth on the API (empty = open, the default). Called by `serve`.
 func (s *Server) SetAuthToken(token string) { s.authToken = token }
+
+// AllowHosts adds host names (without port) the server answers to when no bearer token is set, for a
+// reverse proxy or a container network. localhost and IP addresses always pass.
+func (s *Server) AllowHosts(names ...string) {
+	if s.allowedHosts == nil {
+		s.allowedHosts = map[string]bool{}
+	}
+	for _, n := range names {
+		if n = normalizeHost(n); n != "" {
+			s.allowedHosts[n] = true
+		}
+	}
+}
 
 // SetRateLimit enables per-IP rate limiting at rps requests/second (burst = 2×rps). rps<=0 disables it.
 func (s *Server) SetRateLimit(rps int) {
@@ -168,8 +185,8 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /", http.FileServerFS(uiFS())) // embedded authoring UI (catch-all, least specific)
 	}
 	// Middleware order (outer→inner): log everything (incl. 401/429/CORS short-circuits/recovered panics)
-	// → CORS (answers OPTIONS preflight before auth) → rate-limit → auth → panic-recover → body-limit → mux.
-	return s.requestLogMW(corsMW(s.rateLimitMW(s.authMW(recoverMW(bodyLimitMW(mux))))))
+	// → host check → CORS (answers OPTIONS preflight before auth) → rate-limit → auth → panic-recover → body-limit → mux.
+	return s.requestLogMW(s.hostMW(corsMW(s.rateLimitMW(s.authMW(recoverMW(bodyLimitMW(mux)))))))
 }
 
 // statusRecorder wraps http.ResponseWriter to capture the status code written by a handler (for the
@@ -795,6 +812,40 @@ func (s *Server) handleRollback(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"name": e.Model.Name, "version": e.Version, "hash": e.Hash, "rolledBack": true,
 	})
+}
+
+// hostMW refuses a request addressed to a name this server does not know, while no bearer token is set.
+// It stops DNS rebinding: a web page on evil.example whose name is made to resolve to 127.0.0.1 is, for
+// the browser, on the same site as this server, so neither CORS nor sameSite sees another site; only the
+// Host header still says evil.example. An IP address in Host cannot be rebound. The health probes always
+// answer, and with a token the token is the gate.
+func (s *Server) hostMW(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.authToken == "" && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && !s.knownHost(r.Host) {
+			writeErr(w, http.StatusForbidden, fmt.Sprintf("unknown Host %q: start feelc serve with --allow-host for that name, or with --auth-token", r.Host))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) knownHost(hostport string) bool {
+	h := normalizeHost(hostport)
+	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true // "" is HTTP/1.0 without Host: never a browser
+	}
+	return net.ParseIP(h) != nil || s.allowedHosts[h]
+}
+
+// normalizeHost is a Host header or a configured name as lower case, without port, brackets, IPv6 zone
+// or trailing dot.
+func normalizeHost(h string) string {
+	h = strings.TrimSpace(h)
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h, _, _ = strings.Cut(strings.Trim(h, "[]"), "%")
+	return strings.ToLower(strings.TrimSuffix(h, "."))
 }
 
 // corsMW supports a browser frontend WITHOUT exposing this local, secret-proxying API (the LLM

@@ -59,7 +59,7 @@ func TestIngestHappyPath(t *testing.T) {
 		"llm":    map[string]string{"provider": "openai", "baseURL": stub.URL, "model": "x", "apiKey": "k"},
 	})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/ingest", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/ingest", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -109,7 +109,7 @@ func TestIngestRepairLoop(t *testing.T) {
 		"llm":       map[string]string{"provider": "openai", "baseURL": stub.URL, "model": "x", "apiKey": "k"},
 	})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/ingest", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/ingest", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -141,7 +141,7 @@ func TestIngestRepairLoop(t *testing.T) {
 func TestIngestNoLLM(t *testing.T) {
 	clearLLMEnv(t)
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/ingest", strings.NewReader(`{"source":"some policy","llm":{}}`)))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/ingest", strings.NewReader(`{"source":"some policy","llm":{}}`)))
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("unconfigured LLM should be 501, got %d", rec.Code)
 	}
@@ -163,7 +163,7 @@ func TestIngestMaxRounds(t *testing.T) {
 		"llm":       map[string]string{"provider": "openai", "baseURL": stub.URL, "model": "x", "apiKey": "k"},
 	})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/ingest", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/ingest", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}

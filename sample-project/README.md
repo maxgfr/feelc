@@ -33,7 +33,7 @@ feelc serve --project sample-project --ui --watch --allow-edit
 
 # or in Docker (from the repo root) — the default image is read-only and runs as a nonroot user
 docker build -t feelc .
-docker run --rm -p 8080:8080 -v "$PWD/sample-project:/work" feelc
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/sample-project:/work" feelc
 ```
 
 Evaluate the linked decision (external inputs only — `loan__kyc_ok` is satisfied by `kyc__passed`):

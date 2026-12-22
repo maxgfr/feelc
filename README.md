@@ -124,8 +124,8 @@ feelc tck     --suite <dir>   [--json] [--min <pct>]                    # DMN TC
 feelc graph   --rules m.rules [--format mermaid|dot|json]               # decision graph (DRG) + findings
 feelc inputs  --rules m.rules --decision <name>                         # inputs a decision needs (question-flow)
 feelc docs    --rules m.rules [-o DOC.md]                               # Markdown reference + Mermaid graph
-feelc serve   --rules m.rules [--addr :8080] [--watch] [--strict] [--ui] # HTTP service + hot-reload (+ AI UI)
-feelc serve   --project <dir>  [--addr :8080] [--watch] [--strict] [--ui] [--allow-edit] # multi-module PROJECT
+feelc serve   --rules m.rules [--addr 127.0.0.1:8080] [--watch] [--strict] [--ui] # HTTP service + hot-reload (+ AI UI)
+feelc serve   --project <dir>  [--addr 127.0.0.1:8080] [--watch] [--strict] [--ui] [--allow-edit] # multi-module PROJECT
 feelc version                                                          # print the build version
 ```
 
@@ -150,7 +150,7 @@ and [ADR 0015](docs/adr/0015-project-mode.md). Ships as a Docker service:
 
 ```sh
 docker build -t feelc .
-docker run --rm -p 8080:8080 -v "$PWD/sample-project:/work" feelc   # open http://localhost:8080/
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/sample-project:/work" feelc   # open http://localhost:8080/
 ```
 
 ## Status
@@ -192,7 +192,9 @@ asks only the inputs a decision needs, narrates a result in **plain English** ("
 **generates test cases** that are then checked deterministically. Configure your own
 provider/model/API key in ⚙ settings (Anthropic or any OpenAI-compatible endpoint). The key stays in
 your browser and transits only your local server; it is never stored or logged. With no key (request
-or `ANTHROPIC_API_KEY` env), AI endpoints return `501` and the engine still works.
+or `ANTHROPIC_API_KEY` env), AI endpoints return `501` and the engine still works. The server listens on
+this machine only unless you say otherwise (`--addr :8080`, with `--auth-token`; see the
+[CLI reference](docs/cli.md#listening-beyond-this-machine)).
 
 ```sh
 feelc serve --ui            # then open http://localhost:8080/ (no --rules needed)

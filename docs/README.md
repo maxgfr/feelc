@@ -42,7 +42,7 @@ EOF
 
 feelc verify --rules credit.rules                  # prove completeness / no conflicts
 feelc run    --rules credit.rules --decision eligible --input '{"score":720}'   # → true
-feelc serve  --ui                                  # author by chatting with your own LLM at :8080
+feelc serve  --ui                                  # author by chatting with your own LLM at localhost:8080
 ```
 
 Prefer a browser? The [playground](../playground/) runs the real engine compiled to WebAssembly — no

@@ -36,7 +36,7 @@ func creditHandler(t *testing.T) http.Handler {
 func TestServiceDecision(t *testing.T) {
 	h := creditHandler(t)
 	body := `{"credit_score":700,"annual_income":60000,"monthly_debt":1500,"age":40}`
-	req := httptest.NewRequest("POST", "/v1/decisions/eligibility", strings.NewReader(body))
+	req := localRequest("POST", "/v1/decisions/eligibility", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -61,7 +61,7 @@ func TestServiceDecision(t *testing.T) {
 func TestServiceExplain(t *testing.T) {
 	h := creditHandler(t)
 	body := `{"credit_score":500,"annual_income":60000,"monthly_debt":1500,"age":40}`
-	req := httptest.NewRequest("POST", "/v1/decisions/eligibility/explain", strings.NewReader(body))
+	req := localRequest("POST", "/v1/decisions/eligibility/explain", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -100,7 +100,7 @@ func TestServiceExplain(t *testing.T) {
 // GET /v1/model enriched: each decision carries kind / hitPolicy / deps.
 func TestServiceModelEnriched(t *testing.T) {
 	h := creditHandler(t)
-	req := httptest.NewRequest("GET", "/v1/model", nil)
+	req := localRequest("GET", "/v1/model", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	var resp struct {
@@ -146,7 +146,7 @@ decision d : string {
   [5..10] => "hi"
 }`
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/verify", strings.NewReader(good)))
+	h.ServeHTTP(rec, localRequest("POST", "/v1/verify", strings.NewReader(good)))
 	if rec.Code != 200 {
 		t.Fatalf("verify valid candidate: code %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -155,7 +155,7 @@ decision d : string {
 	}
 	// Invalid source -> structured 422.
 	rec2 := httptest.NewRecorder()
-	h.ServeHTTP(rec2, httptest.NewRequest("POST", "/v1/verify", strings.NewReader("bogus")))
+	h.ServeHTTP(rec2, localRequest("POST", "/v1/verify", strings.NewReader("bogus")))
 	if rec2.Code != 422 {
 		t.Errorf("verify invalid candidate: code %d, expected 422", rec2.Code)
 	}
@@ -166,7 +166,7 @@ func TestServiceCheckCandidate(t *testing.T) {
 	h := creditHandler(t)
 	body := `{"rules":"model \"m\" {}\ninput n : number\ndecision d : string {\n  needs: n\n  hit: first\n  < 0 => \"neg\"\n  -   => \"pos\"\n}","claims":[{"decision":"d","input":{"n":-1},"expect":"neg"}]}`
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/check", strings.NewReader(body)))
+	h.ServeHTTP(rec, localRequest("POST", "/v1/check", strings.NewReader(body)))
 	if rec.Code != 200 {
 		t.Fatalf("check candidate: code %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -190,7 +190,7 @@ func TestServiceSource(t *testing.T) {
 	reg.StoreWithSource(cm, "h1", []byte(src))
 	h := service.New(reg, nil, nil).Handler()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/source", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/source", nil))
 	if rec.Code != 200 || rec.Body.String() != src {
 		t.Errorf("source: code %d, body %q", rec.Code, rec.Body.String())
 	}
@@ -203,7 +203,7 @@ func TestServiceCORS(t *testing.T) {
 
 	// Loopback origin: reflected.
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("OPTIONS", "/v1/verify", nil)
+	req := localRequest("OPTIONS", "/v1/verify", nil)
 	req.Header.Set("Origin", "http://localhost:3000")
 	h.ServeHTTP(rec, req)
 	if rec.Code != 204 {
@@ -215,7 +215,7 @@ func TestServiceCORS(t *testing.T) {
 
 	// Arbitrary internet origin: NOT allowed.
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest("OPTIONS", "/v1/verify", nil)
+	req = localRequest("OPTIONS", "/v1/verify", nil)
 	req.Header.Set("Origin", "https://evil.example.com")
 	h.ServeHTTP(rec, req)
 	if rec.Header().Get("Access-Control-Allow-Origin") != "" {
@@ -225,7 +225,7 @@ func TestServiceCORS(t *testing.T) {
 
 func TestServiceBadInput(t *testing.T) {
 	h := creditHandler(t)
-	req := httptest.NewRequest("POST", "/v1/decisions/eligibility", strings.NewReader("not json"))
+	req := localRequest("POST", "/v1/decisions/eligibility", strings.NewReader("not json"))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -236,7 +236,7 @@ func TestServiceBadInput(t *testing.T) {
 func TestServiceReadyWhenEmpty(t *testing.T) {
 	srv := service.New(registry.New(), nil, nil) // no model
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/readyz", nil))
+	srv.Handler().ServeHTTP(rec, localRequest("GET", "/readyz", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("readyz without model = %d, expected 503", rec.Code)
 	}

@@ -5,10 +5,13 @@
 - Request bodies are JSON unless noted "raw `.rules`"; every body is capped at **8 MiB** (`413` beyond).
 - **CORS** is reflected only for loopback origins — the API proxies the user's LLM key, so it is a
   local / trusted-host tool (the write endpoints are off unless `serve --project --allow-edit`). Without
-  `--auth-token`, the AI, module-write and admin endpoints answer `403` to a browser request from another site.
+  `--auth-token`, the AI, module-write and admin endpoints answer `403` to a browser request from another site,
+  and every route but the health probes answers `403` when `Host` is not `localhost`, an IP address or a name
+  given with `--allow-host` / `--addr`.
 - Common status codes: `422` a compile error (structured [`diag.Error`](error-schema.md) body) or an
   evaluation error; `503` no model loaded yet; `501` no LLM configured; `404` route not available in the
   current mode; `502` an upstream LLM call failed.
+- The server listens on `127.0.0.1:8080` unless `--addr` says otherwise.
 - **Opt-in hardening** (default off): with `serve --auth-token`, every route except `/healthz`/`/readyz`
   requires `Authorization: Bearer <tok>` (`401` otherwise); with `serve --rate-limit`, requests are capped
   per client IP (`429` over budget). Every response carries an `X-Request-ID` (echoing a supplied one).

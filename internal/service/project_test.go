@@ -20,7 +20,7 @@ func TestProjectEndpointsFeatureDetect(t *testing.T) {
 
 	// Single-file mode: no project set yet → 404.
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/project", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/project", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET /v1/project without a project: got %d, want 404", rec.Code)
 	}
@@ -33,7 +33,7 @@ func TestProjectEndpointsFeatureDetect(t *testing.T) {
 	srv.SetProject(p)
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/project", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/project", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /v1/project with a project: got %d, want 200", rec.Code)
 	}
@@ -60,7 +60,7 @@ func TestProjectEndpointsFeatureDetect(t *testing.T) {
 
 	// Module source round-trips.
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/modules/credit/source", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/modules/credit/source", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /v1/modules/credit/source: got %d, want 200", rec.Code)
 	}
@@ -70,7 +70,7 @@ func TestProjectEndpointsFeatureDetect(t *testing.T) {
 
 	// Unknown module → 404.
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/modules/nope/source", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/modules/nope/source", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("GET /v1/modules/nope/source: got %d, want 404", rec.Code)
 	}
@@ -80,7 +80,7 @@ func TestProjectEndpointsFeatureDetect(t *testing.T) {
 func TestProjectChatRequiresProjectMode(t *testing.T) {
 	srv := service.New(registry.New(), nil, nil)
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/project/chat",
+	srv.Handler().ServeHTTP(rec, localRequest("POST", "/v1/project/chat",
 		strings.NewReader(`{"messages":[{"role":"user","content":"hi"}],"module":"x"}`)))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("POST /v1/project/chat without a project: got %d, want 404", rec.Code)
@@ -99,7 +99,7 @@ func TestModuleEditingDisabledWithoutWorkspace(t *testing.T) {
 	srv.SetProject(p) // read-only: no SetWorkspace
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/project", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/project", nil))
 	var body struct {
 		Editable bool `json:"editable"`
 	}
@@ -114,7 +114,7 @@ func TestModuleEditingDisabledWithoutWorkspace(t *testing.T) {
 		{"DELETE", "/v1/modules/credit", ""},
 	} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.payload)))
+		h.ServeHTTP(rec, localRequest(tc.method, tc.path, strings.NewReader(tc.payload)))
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("%s %s without --allow-edit: got %d, want 404", tc.method, tc.path, rec.Code)
 		}
@@ -133,7 +133,7 @@ func TestProjectHealthAndVerifyEndpoints(t *testing.T) {
 	srv.SetProject(p)
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/project/health", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/project/health", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /v1/project/health: got %d, want 200", rec.Code)
 	}
@@ -151,7 +151,7 @@ func TestProjectHealthAndVerifyEndpoints(t *testing.T) {
 	// Candidate verify: a single module with an uncovered case → blocked.
 	body := `{"name":"cand","modules":[{"name":"m","source":"model \"m\" {}\ninput s : number in [0..100]\ndecision g : string {\n needs: s\n hit: first\n >= 50 => \"pass\"\n}\n"}]}`
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/project/verify", strings.NewReader(body)))
+	h.ServeHTTP(rec, localRequest("POST", "/v1/project/verify", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /v1/project/verify: got %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}

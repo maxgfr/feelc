@@ -15,13 +15,13 @@ func TestRequestIDHeader(t *testing.T) {
 	h := service.New(registry.New(), nil, nil).Handler()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/stats", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/stats", nil))
 	if rec.Header().Get("X-Request-ID") == "" {
 		t.Error("X-Request-ID not set on response")
 	}
 
 	rec2 := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/v1/stats", nil)
+	req := localRequest("GET", "/v1/stats", nil)
 	req.Header.Set("X-Request-ID", "my-trace-123")
 	h.ServeHTTP(rec2, req)
 	if got := rec2.Header().Get("X-Request-ID"); got != "my-trace-123" {
@@ -34,7 +34,7 @@ func TestRequestIDHeader(t *testing.T) {
 func TestStatsEndpoint(t *testing.T) {
 	h := service.New(registry.New(), nil, nil).Handler()
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/stats", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/stats", nil))
 	if rec.Code != 200 {
 		t.Fatalf("stats code %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -46,9 +46,9 @@ func TestStatsEndpoint(t *testing.T) {
 // TestMetricsEndpoint: GET /metrics returns Prometheus-format counters.
 func TestMetricsEndpoint(t *testing.T) {
 	h := service.New(registry.New(), nil, nil).Handler()
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/stats", nil)) // generate a request
+	h.ServeHTTP(httptest.NewRecorder(), localRequest("GET", "/v1/stats", nil)) // generate a request
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/metrics", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "feelc_http_requests_total") {
 		t.Errorf("metrics: code %d, body %s", rec.Code, rec.Body.String())
 	}
@@ -73,7 +73,7 @@ func TestAuthOptIn(t *testing.T) {
 	}
 	for _, c := range cases {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("GET", c.path, nil)
+		req := localRequest("GET", c.path, nil)
 		if c.auth != "" {
 			req.Header.Set("Authorization", c.auth)
 		}
@@ -92,7 +92,7 @@ func TestRateLimitOptIn(t *testing.T) {
 	got429 := false
 	for i := 0; i < 8; i++ {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/stats", nil)) // same default RemoteAddr → one IP
+		h.ServeHTTP(rec, localRequest("GET", "/v1/stats", nil)) // same default RemoteAddr → one IP
 		if rec.Code == 429 {
 			got429 = true
 		}

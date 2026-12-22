@@ -215,11 +215,11 @@ Usage:
   feelc graph  --rules <file.rules|.ir.bin> [--format mermaid|dot|json] [-o <file>]
   feelc inputs --rules <file.rules|.ir.bin> --decision <name> [--json]
   feelc docs   --rules <file.rules|.ir.bin> [-o <DOC.md>]
-  feelc serve  --rules <file.rules> [--addr :8080] [--watch] [--strict] [--ui]
-  feelc serve  --project <dir> [--addr :8080] [--watch] [--strict] [--ui] [--allow-edit]
+  feelc serve  --rules <file.rules> [--addr 127.0.0.1:8080] [--watch] [--strict] [--ui]
+  feelc serve  --project <dir> [--addr 127.0.0.1:8080] [--watch] [--strict] [--ui] [--allow-edit]
   feelc mcp                          # MCP server over stdio (verify/run/explain/… as agent tools)
   feelc mcp install [--print] [--path <file> [--force]] [--name feelc] [--command <path>]
-  feelc healthcheck [--addr :8080]
+  feelc healthcheck [--addr 127.0.0.1:8080]
   feelc version
 
 Environment:
@@ -675,12 +675,13 @@ func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	rulesPath := fs.String("rules", "", "path to the .rules file to serve")
 	projectPath := fs.String("project", "", "path to a project directory (or .rules file) to serve")
-	addr := fs.String("addr", ":8080", "HTTP listen address")
+	addr := fs.String("addr", defaultAddr, "HTTP listen address; \":8080\" listens on every network interface")
 	watch := fs.Bool("watch", false, "hot reload on file modification")
 	strict := fs.Bool("strict", false, "refuse (re)loading if verification has blockers")
 	ui := fs.Bool("ui", false, "serve the embedded AI authoring UI at /")
 	allowEdit := fs.Bool("allow-edit", false, "enable the project module-editing endpoints (PUT/POST/DELETE /v1/modules write to disk); trusted/loopback hosts only")
 	authToken := fs.String("auth-token", "", "require this bearer token on the API (or set FEELC_AUTH_TOKEN); empty = open (default)")
+	allowHost := fs.String("allow-host", "", "comma-separated host names to answer to without a token, besides localhost and IP addresses (or set FEELC_ALLOW_HOST)")
 	rateLimit := fs.Int("rate-limit", 0, "max requests/second per client IP (0 = unlimited)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -740,6 +741,14 @@ func cmdServe(args []string) error {
 		tok = os.Getenv("FEELC_AUTH_TOKEN")
 	}
 	srv.SetAuthToken(tok)
+	hosts := *allowHost
+	if hosts == "" {
+		hosts = os.Getenv("FEELC_ALLOW_HOST")
+	}
+	srv.AllowHosts(strings.Split(hosts, ",")...)
+	if h, _, err := net.SplitHostPort(*addr); err == nil {
+		srv.AllowHosts(h) // the name it was told to listen on
+	}
 	srv.SetRateLimit(*rateLimit)
 
 	// Initial load: must succeed when a file/project is given. With --ui and neither, start empty and
@@ -805,6 +814,9 @@ func cmdServe(args []string) error {
 		} else {
 			fmt.Fprintln(os.Stderr, "  edit: off (read-only; pass --allow-edit to enable module writes)")
 		}
+	}
+	if w := exposureWarning(*addr, srv.AuthEnabled()); w != "" {
+		fmt.Fprintln(os.Stderr, w)
 	}
 	if srv.AuthEnabled() {
 		fmt.Fprintln(os.Stderr, "  auth: bearer token required on the API")
@@ -1001,12 +1013,12 @@ func mergeMCPConfig(existing []byte, name, command string, force bool) ([]byte, 
 
 // cmdHealthcheck probes the local /readyz endpoint and exits 0 (ready) or non-zero otherwise. It is the
 // Docker HEALTHCHECK for the distroless image, which has no shell or curl: the same static binary performs
-// the probe. --addr matches `feelc serve --addr` (default :8080); a bare (":8080") or all-interfaces
+// the probe. --addr matches `feelc serve --addr` (default 127.0.0.1:8080); a bare (":8080") or all-interfaces
 // (0.0.0.0 / [::]) address is probed over loopback. /readyz is auth/rate-limit-exempt, so no token is
 // needed; it returns 503 until a model is loaded, which is the correct readiness signal.
 func cmdHealthcheck(args []string) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
-	addr := fs.String("addr", ":8080", "serve address to probe (matches `feelc serve --addr`)")
+	addr := fs.String("addr", defaultAddr, "serve address to probe (matches `feelc serve --addr`)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -1027,6 +1039,24 @@ func cmdHealthcheck(args []string) error {
 		return fmt.Errorf("healthcheck: /readyz returned %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// defaultAddr keeps the server on this machine: listening on the network is a choice (--addr :8080).
+const defaultAddr = "127.0.0.1:8080"
+
+// exposureWarning is what to say at start when addr listens beyond this machine and no bearer token is
+// required, or "".
+func exposureWarning(addr string, auth bool) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || auth || strings.EqualFold(host, "localhost") {
+		return ""
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return ""
+	}
+	return "  WARNING: listening beyond this machine without --auth-token: anyone who can reach " + addr +
+		" can call the API, including the AI endpoints on your key and module writes if enabled." +
+		" Use --addr " + defaultAddr + " to stay on this machine, or set --auth-token."
 }
 
 // uiURL renders a clickable URL for a net/http listen address (":8080" -> localhost).

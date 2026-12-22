@@ -45,7 +45,7 @@ func TestModuleETagIfMatch(t *testing.T) {
 	h := writableProject(t)
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/modules/a/source", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/modules/a/source", nil))
 	etag := rec.Header().Get("ETag")
 	if etag == "" {
 		t.Fatal("GET module source: missing ETag header")
@@ -54,7 +54,7 @@ func TestModuleETagIfMatch(t *testing.T) {
 	edit := "model \"a\" {}\ninput age : number in [0..120]\ndecision adult : boolean = age >= 21\n"
 
 	// Stale If-Match → 412.
-	req := httptest.NewRequest("PUT", "/v1/modules/a/source", strings.NewReader(edit))
+	req := localRequest("PUT", "/v1/modules/a/source", strings.NewReader(edit))
 	req.Header.Set("If-Match", `"deadbeef"`)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -63,7 +63,7 @@ func TestModuleETagIfMatch(t *testing.T) {
 	}
 
 	// Current ETag → 200 + a new ETag echoed.
-	req = httptest.NewRequest("PUT", "/v1/modules/a/source", strings.NewReader(edit))
+	req = localRequest("PUT", "/v1/modules/a/source", strings.NewReader(edit))
 	req.Header.Set("If-Match", etag)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -75,7 +75,7 @@ func TestModuleETagIfMatch(t *testing.T) {
 	}
 
 	// No If-Match → last-writer-wins still works.
-	req = httptest.NewRequest("PUT", "/v1/modules/a/source", strings.NewReader(edit))
+	req = localRequest("PUT", "/v1/modules/a/source", strings.NewReader(edit))
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -91,7 +91,7 @@ func TestCreateIfNoneMatch(t *testing.T) {
 		b, _ := json.Marshal(map[string]string{"name": name, "source": src})
 		return string(b)
 	}
-	req := httptest.NewRequest("POST", "/v1/modules", strings.NewReader(body("a")))
+	req := localRequest("POST", "/v1/modules", strings.NewReader(body("a")))
 	req.Header.Set("If-None-Match", "*")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -99,7 +99,7 @@ func TestCreateIfNoneMatch(t *testing.T) {
 		t.Fatalf("create existing w/ If-None-Match:*: got %d, want 412", rec.Code)
 	}
 
-	req = httptest.NewRequest("POST", "/v1/modules", strings.NewReader(body("c")))
+	req = localRequest("POST", "/v1/modules", strings.NewReader(body("c")))
 	req.Header.Set("If-None-Match", "*")
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -113,7 +113,7 @@ func TestModulesPagination(t *testing.T) {
 	h := writableProject(t)
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/modules", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/modules", nil))
 	var all struct {
 		Total   int `json:"total"`
 		Modules []struct {
@@ -128,7 +128,7 @@ func TestModulesPagination(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/modules?limit=1&offset=0", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/modules?limit=1&offset=0", nil))
 	var pg struct {
 		Total   int `json:"total"`
 		Limit   int `json:"limit"`
@@ -148,7 +148,7 @@ func TestModulesPagination(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/modules?offset=999", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/v1/modules?offset=999", nil))
 	var beyond struct {
 		Total   int               `json:"total"`
 		Modules []json.RawMessage `json:"modules"`
@@ -163,7 +163,7 @@ func TestModulesPagination(t *testing.T) {
 	// Hostile params must not 500 (slice-bounds / overflow): a near-MaxInt limit, negative values.
 	for _, qs := range []string{"limit=9223372036854775807", "limit=-1", "offset=-5", "limit=99999999999999999999", "limit=abc&offset=xyz", "limit=0"} {
 		rec = httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/modules?"+qs, nil))
+		h.ServeHTTP(rec, localRequest("GET", "/v1/modules?"+qs, nil))
 		if rec.Code != http.StatusOK {
 			t.Errorf("GET /v1/modules?%s: got %d, want 200 (no panic/500 on hostile params)", qs, rec.Code)
 		}
@@ -176,21 +176,21 @@ func TestRollbackEndpoint(t *testing.T) {
 	h := service.New(reg, nil, nil).Handler()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/admin/rollback", nil))
+	h.ServeHTTP(rec, localRequest("POST", "/v1/admin/rollback", nil))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("rollback with no history: got %d, want 409", rec.Code)
 	}
 
 	reg.Store(&ir.CompiledModel{Name: "m"}, "ha")
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/admin/rollback", nil))
+	h.ServeHTTP(rec, localRequest("POST", "/v1/admin/rollback", nil))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("rollback with one version: got %d, want 409", rec.Code)
 	}
 
 	reg.Store(&ir.CompiledModel{Name: "m"}, "hb")
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/admin/rollback", nil))
+	h.ServeHTTP(rec, localRequest("POST", "/v1/admin/rollback", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("rollback: got %d, want 200 (body %s)", rec.Code, rec.Body.String())
 	}
@@ -213,7 +213,7 @@ func TestRollbackEndpoint(t *testing.T) {
 func TestRollbackBlockedInProjectMode(t *testing.T) {
 	h := writableProject(t)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/admin/rollback", nil))
+	h.ServeHTTP(rec, localRequest("POST", "/v1/admin/rollback", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("rollback in project mode: got %d, want 404", rec.Code)
 	}

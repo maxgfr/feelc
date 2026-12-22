@@ -34,7 +34,7 @@ deno run --allow-read packages/engine/scripts/deno-smoke.mjs
 
 # Docker (service + health)
 docker build -t feelc .
-docker run --rm -p 8080:8080 -v "$PWD/sample-project:/work" feelc
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/sample-project:/work" feelc
 curl -fsS localhost:8080/readyz                     # 200 when ready
 ```
 

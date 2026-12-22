@@ -28,7 +28,7 @@ func clearLLMEnv(t *testing.T) {
 func TestRunCandidate(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"rules": sampleRules, "decision": "band", "input": map[string]any{"n": 12}, "explain": true})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/run", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/run", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -48,7 +48,7 @@ func TestRunCandidate(t *testing.T) {
 func TestRunCandidateCompileError(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"rules": "this is not valid", "decision": "band", "input": map[string]any{}})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/run", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/run", strings.NewReader(string(body))))
 	if rec.Code != 422 {
 		t.Fatalf("compile error should be 422, got %d (%s)", rec.Code, rec.Body.String())
 	}
@@ -57,7 +57,7 @@ func TestRunCandidateCompileError(t *testing.T) {
 func TestRunMissingDecision(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"rules": sampleRules, "input": map[string]any{"n": 1}})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/run", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/run", strings.NewReader(string(body))))
 	if rec.Code != 400 {
 		t.Fatalf("missing decision should be 400, got %d", rec.Code)
 	}
@@ -76,7 +76,7 @@ func TestChatExtractsRules(t *testing.T) {
 	}
 	body, _ := json.Marshal(req)
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/chat", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -109,7 +109,7 @@ func TestAssistExplain(t *testing.T) {
 	}
 	body, _ := json.Marshal(req)
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/assist", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/assist", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -126,7 +126,7 @@ func TestAssistExplain(t *testing.T) {
 func TestAssistUnknownTask(t *testing.T) {
 	body := `{"task":"frobnicate","payload":{},"llm":{"provider":"openai","apiKey":"k"}}`
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/assist", strings.NewReader(body)))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/assist", strings.NewReader(body)))
 	if rec.Code != 400 {
 		t.Fatalf("unknown task should be 400, got %d", rec.Code)
 	}
@@ -136,7 +136,7 @@ func TestAssistNotConfigured(t *testing.T) {
 	clearLLMEnv(t)
 	body := `{"task":"explain","payload":{},"llm":{}}`
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/assist", strings.NewReader(body)))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/assist", strings.NewReader(body)))
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("unconfigured LLM should be 501, got %d", rec.Code)
 	}
@@ -149,7 +149,7 @@ func TestChatNotConfigured(t *testing.T) {
 	}
 	body := `{"messages":[{"role":"user","content":"hi"}],"llm":{}}`
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat", strings.NewReader(body)))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/chat", strings.NewReader(body)))
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("unconfigured LLM should be 501, got %d", rec.Code)
 	}
@@ -162,12 +162,12 @@ func TestUIServedWhenEnabled(t *testing.T) {
 	h := srv.Handler()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "feelc") {
 		t.Fatalf("index not served: code=%d", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/app.js", nil))
+	h.ServeHTTP(rec, localRequest("GET", "/app.js", nil))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "use strict") {
 		t.Fatalf("app.js not served: code=%d", rec.Code)
 	}
@@ -176,7 +176,7 @@ func TestUIServedWhenEnabled(t *testing.T) {
 func TestRequiredEndpoint(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"rules": sampleRules, "decision": "band"})
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/required", strings.NewReader(string(body))))
+	emptyHandler().ServeHTTP(rec, localRequest("POST", "/v1/required", strings.NewReader(string(body))))
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -196,7 +196,7 @@ func TestRequiredEndpoint(t *testing.T) {
 
 func TestUIDisabledByDefault(t *testing.T) {
 	rec := httptest.NewRecorder()
-	emptyHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	emptyHandler().ServeHTTP(rec, localRequest("GET", "/", nil))
 	if rec.Code != 404 {
 		t.Fatalf("root should be 404 when UI disabled, got %d", rec.Code)
 	}

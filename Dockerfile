@@ -2,7 +2,7 @@
 # image is a single static binary on distroless — no shell, no package manager, minimal surface.
 #
 #   docker build -t feelc .
-#   docker run --rm -p 8080:8080 -v "$PWD/sample-project:/work" feelc      # serve a project + UI
+#   docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/sample-project:/work" feelc      # serve a project + UI
 #
 # Mount a project directory (a set of .rules modules + feelc.project.json) at /work. Edits made in the
 # UI are persisted back to the mounted volume; --watch hot-reloads external changes.
@@ -33,5 +33,7 @@ ENTRYPOINT ["feelc"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["/usr/local/bin/feelc", "healthcheck", "--addr", ":8080"]
 # Read-only by default. To enable in-browser editing on a trusted host, append --allow-edit:
-#   docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/proj:/work" feelc serve --project /work --ui --watch --allow-edit
+#   docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/proj:/work" feelc serve --project /work --addr :8080 --ui --watch --allow-edit
+# --addr :8080 is explicit: feelc listens on 127.0.0.1 by default, which nothing outside the container could
+# reach. What is exposed is then what `-p` publishes; to publish beyond this machine, set FEELC_AUTH_TOKEN.
 CMD ["serve", "--project", "/work", "--addr", ":8080", "--ui", "--watch"]
