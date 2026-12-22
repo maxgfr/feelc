@@ -244,6 +244,8 @@ input annual_income : number >= 0
 input monthly_debt  : number >= 0
 input age           : number in [0..120]
 
+type Eligibility = context { eligible: boolean, reason: string }
+
 decision dti : number = monthly_debt / (annual_income / 12)
 
 decision eligibility : Eligibility {
@@ -258,6 +260,29 @@ decision eligibility : Eligibility {
      default      |         |       => false    | "not covered"
 }
 ```
+
+## Upgrading from 1.13 or earlier
+
+A file or a call that was read and then partly ignored, or that crashed the verifier, is now an error. The
+message gives the line; this is what to change.
+
+| Refused now | What to change |
+|---|---|
+| An input of another type than declared (`"18"` for a number, `"true"` for a boolean) | Send a JSON number or boolean. `null` is still accepted. |
+| An input the model does not have (a typo, an extra field of the record) | Fix the name, or send only the inputs that `feelc inputs` lists. |
+| An input that has the name of a decision | Send the inputs of that decision: the model computes it. |
+| A table output or `priority:` value of another type than declared | Fix the value or the declared type. A date is `date("2026-01-31")` or `"2026-01-31"`. A `collect count` decision is a `number`. |
+| A name declared twice (inputs and decisions share their names), a second `default`, `model`, `needs:`, `hit:`, `priority:`, `bracket:`, `applicable if` or `= …` line, the same annotation twice | Keep one, or rename. |
+| A decision with both an expression and table rows, or a `bracket:` with an expression or `applicable if` | Split it into two decisions, one using the other. |
+| A reversed range, `[10..0]`, in a domain, a cell or a bracket | Write `[0..10]`. |
+| An empty domain, `(1..1)` or `in {}`, and one that is no number range on a number input (`string >= 0`) | Give the values the input can have, or remove the domain. |
+| `<`, `>` or a range with strings | List the strings: `"a", "b"`. |
+| In the `model` block, anything other than `rounding: half_even` | Remove it. It had no effect: the engine always rounds half-even. |
+| Text after the `}` of `model`, after the value of an annotation, or after a unit | Put it on its own line, or in a `#` comment. A domain goes before the unit. |
+| On the command line, an argument left over (`serve --ui true --auth-token t` ignored the token) | Remove it. A switch takes no value, or `--ui=true`. |
+
+`feelc fmt` now keeps comments, the `model` block, blank lines and the order of the file, so a file that was
+formatted before may have a few lines to realign.
 
 ## Contributing
 
