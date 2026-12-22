@@ -9,17 +9,10 @@ import (
 	"github.com/maxgfr/feelc/internal/vm"
 )
 
-func mkInputs(t *testing.T, cm *ir.CompiledModel, raw map[string]any) map[string]ir.Value {
+func mkInputs(t *testing.T, cm *ir.CompiledModel, decision string, raw map[string]any) map[string]ir.Value {
 	t.Helper()
-	in := make(map[string]ir.Value, len(raw))
-	for k, v := range raw {
-		val, err := ir.FromAny(v)
-		if err != nil {
-			t.Fatal(err)
-		}
-		in[k] = val
-	}
-	if err := ir.CoerceInputs(cm, in); err != nil {
+	in, err := ir.Inputs(cm, decision, raw)
+	if err != nil {
 		t.Fatal(err)
 	}
 	return in
@@ -49,7 +42,7 @@ decision band : string {
 		t.Fatal(err)
 	}
 
-	ft, err := vm.TraceFull(cm, "band", mkInputs(t, cm, map[string]any{"a": 1, "b": 4}))
+	ft, err := vm.TraceFull(cm, "band", mkInputs(t, cm, "band", map[string]any{"a": 1, "b": 4}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +99,7 @@ decision goal : number {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inputs := mkInputs(t, cm, map[string]any{"flag": 0})
+	inputs := mkInputs(t, cm, "goal", map[string]any{"flag": 0})
 
 	// Eval succeeds (bad is never demanded under FIRST when flag <= 0).
 	if _, err := vm.Eval(cm, "goal", inputs); err != nil {

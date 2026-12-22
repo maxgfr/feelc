@@ -13,7 +13,7 @@ on a compile error (see [error schema](error-schema.md)).
 
 | Command | Flags | Notes |
 |---|---|---|
-| `feelc run` | `--rules <f>` · `--decision <name>` · `--input '<json>'` (default `{}`) · `--json` | Evaluate one decision. Prints the value (and unit, if any). |
+| `feelc run` | `--rules <f>` · `--decision <name>` · `--input '<json>'` (default `{}`) · `--json` | Evaluate one decision. Prints the value (and unit, if any). An input that the model does not have is named on stderr, or refused if a needed one is missing. |
 | `feelc explain` | `--rules <f>` · `--decision <name>` · `--input '<json>'` · `--json` | Justification trace: winning rule + contributing cells with source lines. |
 | `feelc inputs` | `--rules <f>` · `--decision <name>` · `--json` | The inputs a decision transitively needs (question-flow / simulator). |
 | `feelc compile` | `--rules <f>` · `-o <model.ir.bin>` · `--json` | Compile `.rules` → canonical IR; prints the model hash on stderr. |

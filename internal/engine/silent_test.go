@@ -9,6 +9,8 @@ import (
 
 	"github.com/maxgfr/feelc/internal/diag"
 	"github.com/maxgfr/feelc/internal/engine"
+	"github.com/maxgfr/feelc/internal/explain"
+	"github.com/maxgfr/feelc/internal/ir"
 	"github.com/maxgfr/feelc/internal/loader"
 )
 
@@ -154,16 +156,53 @@ func TestTableOutputsHaveTheDeclaredType(t *testing.T) {
 	}
 }
 
-// The name of a decision replaced what the model computes, and a name the model does not have was ignored.
-func TestUnknownInputsAreErrors(t *testing.T) {
-	src := "model \"m\" {}\ninput income : number\ninput age : number\ndecision ratio : number = income / 2\ndecision d : number {\n  needs: ratio, age\n  hit: first\n  > 10 | - => 1\n  - | > 18 => 2\n  default => 3\n}"
-	for name, want := range map[string]string{"ratio": "is a decision", "incom": "no such input (it has: age, income)"} {
-		for _, v := range []any{1, nil} {
-			_, err := engine.Run(src, "d", map[string]any{"income": 100, "age": 1, name: v})
-			if err == nil || !strings.Contains(err.Error(), `input "`+name+`": `) || !strings.Contains(err.Error(), want) {
-				t.Errorf("%s=%v: got %v", name, v, err)
+// The name of a decision replaced what the model computes. A name the model does not have is a likely typo
+// when an input is missing, and an extra field of the caller's record when none is.
+func TestUnknownInputs(t *testing.T) {
+	src := "model \"m\" {}\ninput income : number\ninput age : number\ninput other : number\ndecision ratio : number = income / 2\ndecision d : number {\n  needs: ratio, age\n  hit: first\n  > 10 | - => 1\n  - | > 18 => 2\n  default => 3\n}\ndecision fixed : number = 1"
+	cm, _, _, err := loader.Compile([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type in = map[string]any
+	for name, c := range map[string]struct {
+		decision string
+		input    in
+		want     []string // parts of the error; none: the input is accepted
+	}{
+		"complete":             {"d", in{"income": 100, "age": 1}, nil},
+		"extra fields":         {"d", in{"income": 100, "age": 1, "id": "x", "incom": 1, "address": in{"city": "x"}, "tags": []any{1}}, nil},
+		"unneeded is missing":  {"ratio", in{"income": 100, "id": "x"}, nil},
+		"nothing needed":       {"fixed", in{"id": "x"}, nil},
+		"null is not missing":  {"d", in{"income": 100, "age": nil, "id": 1}, nil},
+		"typo":                 {"d", in{"incom": 100, "age": 1}, []string{`input "incom"`, `lacks "income"`, `did you mean "income"?`}},
+		"typo in the case":     {"d", in{"Income": 100, "age": 1}, []string{`did you mean "income"?`}},
+		"typo among the extra": {"d", in{"address": "x", "zip": 1, "income": 100, "agee": 1}, []string{`input "agee"`, `did you mean "age"?`}},
+		"typo below":           {"d", in{"incomes": 100, "age": 1}, []string{`input "incomes"`}},
+		"two missing":          {"d", in{"incom": 100}, []string{`lacks "age", "income"`, `did you mean "income"?`}},
+		"nothing alike":        {"d", in{"income": 100, "customer": 1}, []string{`input "customer"`, `lacks "age"`}},
+		"decision":             {"d", in{"income": 100, "age": 1, "ratio": 50}, []string{`input "ratio"`, "is a decision"}},
+		"decision, null":       {"d", in{"income": 100, "age": 1, "ratio": nil}, []string{"is a decision"}},
+	} {
+		_, runErr := engine.Eval(cm, c.decision, c.input)
+		_, explainErr := explain.Explain(cm, c.decision, c.input)
+		_, fullErr := explain.ExplainFull(cm, c.decision, c.input)
+		for path, err := range map[string]error{"run": runErr, "explain": explainErr, "explain full": fullErr} {
+			if (err == nil) != (c.want == nil) {
+				t.Errorf("%s, %s: got %v", name, path, err)
+			}
+			for _, part := range c.want {
+				if err != nil && !strings.Contains(err.Error(), part) {
+					t.Errorf("%s, %s: got %v, want %q", name, path, err, part)
+				}
 			}
 		}
+		if name == "nothing alike" && strings.Contains(fmt.Sprint(runErr), "did you mean") {
+			t.Errorf("got a guess: %v", runErr)
+		}
+	}
+	if got := ir.UnknownInputs(cm, in{"income": 1, "ratio": 1, "b": 1, "a": 1}); fmt.Sprint(got) != "[a b]" {
+		t.Errorf("unknown: %v", got)
 	}
 }
 

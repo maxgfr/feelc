@@ -31,6 +31,11 @@
 | `GET /v1/model` | — | `{name, version, hash, inputs, decisions}` |
 | `GET /v1/source` | — | current `.rules` text (`404` if loaded from `.ir.bin`) |
 
+An input is checked before the decision runs, here and in `/v1/run`: another type than declared, or the name of
+a decision, is a `422`. So is a name the model does not have when an input that the decision needs is missing (a
+likely typo: the message names both). When nothing needed is missing, extra fields are left out of the evaluation,
+and the answer is the same as without them.
+
 ## Candidate (compile-from-body, no swap)
 
 These compile a model sent in the request and return analysis **without** changing the served model — the

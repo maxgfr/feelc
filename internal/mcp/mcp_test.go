@@ -90,6 +90,24 @@ func TestToolsCallRunVerify(t *testing.T) {
 	}
 }
 
+// An extra field of the caller's record is left out; a likely typo is a tool error.
+func TestToolsCallUnknownInputs(t *testing.T) {
+	model := "model \"m\" {}\ninput income : number\ndecision d : number = income * 2"
+	for _, tool := range []string{"feelc_run", "feelc_explain"} {
+		resps := runServer(t,
+			callReq(1, tool, map[string]any{"rules": model, "decision": "d", "input": map[string]any{"income": 2, "id": 7}}),
+			callReq(2, tool, map[string]any{"rules": model, "decision": "d", "input": map[string]any{"incom": 2}}),
+		)
+		contentJSON(t, resps[0])
+		if resps[0]["result"].(map[string]any)["isError"] == true {
+			t.Errorf("%s, extra field: %v", tool, resps[0])
+		}
+		if r := fmt.Sprint(resps[1]); !strings.Contains(r, "isError:true") || !strings.Contains(r, "did you mean") {
+			t.Errorf("%s, typo: %s", tool, r)
+		}
+	}
+}
+
 // tools/call against the new features (power, OUTPUT ORDER, bounded quantifier, string predicate),
 // proving the MCP tools share the engine's expanded surface.
 func TestToolsCallNewFeatures(t *testing.T) {

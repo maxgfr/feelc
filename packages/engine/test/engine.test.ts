@@ -95,3 +95,27 @@ describe("errors", () => {
     }
   });
 });
+
+describe("inputs the model does not have", () => {
+  const good = { cart_total: 120, is_member: true };
+  const extra = { ...good, id: 7, address: { city: "x" } };
+  const typo = { cart_totl: 120, is_member: true };
+
+  it("leaves extra fields out, in every way to evaluate", () => {
+    const model = feelc.compile(MODEL);
+    expect(feelc.run(MODEL, "discount_pct", extra)).toEqual(feelc.run(MODEL, "discount_pct", good));
+    expect(model.evaluate("discount_pct", extra)).toEqual(model.evaluate("discount_pct", good));
+    expect(model.evaluateBatch("discount_pct", [extra])).toEqual(model.evaluateBatch("discount_pct", [good]));
+    model.dispose();
+  });
+
+  it("refuses a likely typo and the name of a decision", () => {
+    const model = feelc.compile(MODEL);
+    const guess = 'did you mean "cart_total"?';
+    expect(() => feelc.run(MODEL, "discount_pct", typo)).toThrow(guess);
+    expect(() => model.evaluate("discount_pct", typo)).toThrow(guess);
+    expect(JSON.stringify(model.evaluateBatch("discount_pct", [typo]))).toContain("did you mean");
+    expect(() => model.evaluate("discount_pct", { ...good, discount_pct: 1 })).toThrow("is a decision");
+    model.dispose();
+  });
+});

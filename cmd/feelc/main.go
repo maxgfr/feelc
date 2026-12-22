@@ -410,6 +410,13 @@ func cmdCheck(args []string) error {
 		return fmt.Errorf("invalid claims: %w", err)
 	}
 	rep := check.Check(cm, doc.Claims)
+	extra := map[string]any{} // once per name, not once per claim
+	for _, c := range doc.Claims {
+		for name := range c.Input {
+			extra[name] = nil
+		}
+	}
+	warnUnknownInputs(cm, extra)
 
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
@@ -1151,6 +1158,7 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	warnUnknownInputs(cm, inputs)
 	unit := cm.Units[*decision]
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
@@ -1195,6 +1203,7 @@ func cmdExplain(args []string) error {
 	if err != nil {
 		return err
 	}
+	warnUnknownInputs(cm, inputs)
 	if *asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
@@ -1202,6 +1211,13 @@ func cmdExplain(args []string) error {
 	}
 	renderTrace(tr)
 	return nil
+}
+
+// warnUnknownInputs tells on stderr which of the given inputs had no effect.
+func warnUnknownInputs(cm *ir.CompiledModel, inputs map[string]any) {
+	for _, name := range ir.UnknownInputs(cm, inputs) {
+		fmt.Fprintf(os.Stderr, "warning: input %q is ignored: the model has no such input\n", name)
+	}
 }
 
 // renderTrace renders a justification trace in a readable way.

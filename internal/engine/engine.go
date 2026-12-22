@@ -4,8 +4,6 @@
 package engine
 
 import (
-	"fmt"
-
 	"github.com/maxgfr/feelc/internal/compiler"
 	"github.com/maxgfr/feelc/internal/dsl"
 	"github.com/maxgfr/feelc/internal/ir"
@@ -28,15 +26,8 @@ func Run(src, decision string, rawInputs map[string]any) (any, error) {
 // Eval evaluates a decision of an ALREADY COMPILED model against raw inputs (JSON-ish).
 // It is the service entry point (no per-request recompilation).
 func Eval(cm *ir.CompiledModel, decision string, rawInputs map[string]any) (any, error) {
-	inputs := make(map[string]ir.Value, len(rawInputs))
-	for k, v := range rawInputs {
-		val, err := ir.FromAny(v)
-		if err != nil {
-			return nil, fmt.Errorf("input %q: %w", k, err)
-		}
-		inputs[k] = val
-	}
-	if err := ir.CoerceInputs(cm, inputs); err != nil {
+	inputs, err := ir.Inputs(cm, decision, rawInputs)
+	if err != nil {
 		return nil, err
 	}
 	out, err := vm.Eval(cm, decision, inputs)
