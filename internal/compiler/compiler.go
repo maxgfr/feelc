@@ -24,6 +24,9 @@ import (
 // Compile typechecks then lowers the conceptual model into IR.
 func Compile(m *model.Model) (*ir.CompiledModel, error) {
 	cm := &ir.CompiledModel{Name: m.Name, Inputs: map[string]ir.Type{}, Domains: map[string]ir.Domain{}, InputMeta: map[string]ir.Meta{}, Units: map[string]string{}}
+	if err := checkDuplicates(m); err != nil {
+		return nil, err
+	}
 	inputUnits := map[string]units.Unit{}
 	for _, in := range m.Inputs {
 		cm.Inputs[in.Name] = irType(in.Type)
@@ -76,6 +79,41 @@ func Compile(m *model.Model) (*ir.CompiledModel, error) {
 		return nil, err
 	}
 	return cm, nil
+}
+
+// checkDuplicates refuses a name declared twice: only one of the two would be used, silently. Inputs and
+// decisions share one namespace (an expression refers to either by its bare name).
+func checkDuplicates(m *model.Model) error {
+	names, types, bkms := map[string]int{}, map[string]int{}, map[string]int{}
+	add := func(seen map[string]int, name string, line int) error {
+		if first, ok := seen[name]; ok {
+			return diag.Newf(diag.CodeDuplicate, line, "%q is already declared on line %d", name, first).
+				WithSuggestion("rename or remove one of the two")
+		}
+		seen[name] = line
+		return nil
+	}
+	for _, in := range m.Inputs {
+		if err := add(names, in.Name, in.Line); err != nil {
+			return err
+		}
+	}
+	for _, t := range m.Types {
+		if err := add(types, t.Name, t.Line); err != nil {
+			return err
+		}
+	}
+	for _, b := range m.BKMs {
+		if err := add(bkms, b.Name, b.Line); err != nil {
+			return err
+		}
+	}
+	for _, d := range m.Decisions {
+		if err := add(names, d.Name, d.Line); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func compileDecision(m *model.Model, valid map[string]bool, bkms map[string]model.BKM, d model.Decision) (ir.Decision, error) {
@@ -167,6 +205,9 @@ func compileDecision(m *model.Model, valid map[string]bool, bkms map[string]mode
 			return ir.Decision{}, err
 		}
 		if r.IsDefault {
+			if table.Default != nil {
+				return ir.Decision{}, diag.Newf(diag.CodeDuplicate, r.Line, "decision %q: a table has only one `default` line", d.Name)
+			}
 			table.Default = outs
 			continue
 		}

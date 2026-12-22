@@ -42,6 +42,7 @@ const (
 	CodeCollect      = "CMP006" // COLLECT constraint not satisfied
 	CodeUnsupported  = "CMP007" // construct outside the v2 subset
 	CodeLiteral      = "CMP008" // literal expected
+	CodeDuplicate    = "CMP009" // same name (or `default` line) declared twice
 )
 
 // Error is a structured compilation diagnostic, positioned in the source.

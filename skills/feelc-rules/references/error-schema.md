@@ -53,6 +53,7 @@ declarations, only the line is guaranteed.
 | `CMP006` | COLLECT constraint not satisfied |
 | `CMP007` | construct outside the supported subset |
 | `CMP008` | literal expected |
+| `CMP009` | name, or `default` line, declared twice |
 
 Text errors remain backward-compatible and omit suggestions. Verification
 findings and semantic-check verdicts have separate JSON forms.

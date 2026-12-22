@@ -78,34 +78,55 @@ func ParseDuration(s string) (Value, error) {
 }
 
 // CoerceInputs converts string inputs declared as `date`/`duration` into typed temporal Values
-// (callers pass JSON strings; the declared type decides the parse). Mutates the map in place. A
-// present-but-non-string temporal input is a loud error (never silently mis-typed); null is left as
-// null (three-valued semantics, ADR 0003).
+// (callers pass JSON strings; the declared type decides the parse). Mutates the map in place. An input
+// of another type than declared is a loud error (ADR 0003): the string "true" for a boolean would
+// otherwise match no cell and fall to the `default` line. null is left as null (three-valued semantics).
 func CoerceInputs(cm *CompiledModel, inputs map[string]Value) error {
+	badName, bad := "", error(nil) // several bad inputs: always report the same one
 	for name, t := range cm.Inputs {
-		if t != TypeDate && t != TypeDuration {
-			continue
-		}
 		v, ok := inputs[name]
 		if !ok || v.Tag == TagNull {
 			continue
 		}
-		if v.Tag != TagString {
-			return fmt.Errorf("input %q: expected an ISO %s string", name, typeWord(t))
-		}
-		var d Value
-		var err error
-		if t == TypeDate {
-			d, err = ParseDate(v.Str)
-		} else {
-			d, err = ParseDuration(v.Str)
-		}
+		c, err := coerceInput(t, v)
 		if err != nil {
-			return fmt.Errorf("input %q: %w", name, err)
+			if bad == nil || name < badName {
+				badName, bad = name, err
+			}
+			continue
 		}
-		inputs[name] = d
+		inputs[name] = c
+	}
+	if bad != nil {
+		return fmt.Errorf("input %q: %w", badName, bad)
 	}
 	return nil
+}
+
+func coerceInput(t Type, v Value) (Value, error) {
+	want, word := TagNull, ""
+	switch t {
+	case TypeDate, TypeDuration:
+		if v.Tag != TagString {
+			return v, fmt.Errorf("expected an ISO %s string", typeWord(t))
+		}
+		if t == TypeDate {
+			return ParseDate(v.Str)
+		}
+		return ParseDuration(v.Str)
+	case TypeNumber:
+		want, word = TagNumber, "number"
+	case TypeString:
+		want, word = TagString, "string"
+	case TypeBool:
+		want, word = TagBool, "boolean"
+	default:
+		return v, nil
+	}
+	if v.Tag != want {
+		return v, fmt.Errorf("expected a %s", word)
+	}
+	return v, nil
 }
 
 func typeWord(t Type) string {

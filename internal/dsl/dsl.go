@@ -315,7 +315,7 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 		lineIndent := indentOf(ln.text)
 		if t == "}" {
 			p.i++
-			return dec, nil
+			return dec, checkDecisionBody(dec)
 		}
 		switch {
 		case strings.HasPrefix(t, "needs:"):
@@ -366,6 +366,23 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 		p.i++
 	}
 	return dec, diag.Newf(diag.CodeDecisionBody, no, "missing `}` for decision %q", dec.Name)
+}
+
+// checkDecisionBody refuses a body holding two definitions, one of which would be ignored.
+func checkDecisionBody(d model.Decision) error {
+	clash := ""
+	switch {
+	case d.Bracket != "" && d.Expr != nil:
+		clash = "`bracket:` and `= expression`"
+	case d.Bracket != "" && d.Applicable != nil:
+		clash = "`bracket:` and `applicable if`"
+	case d.Expr != nil && len(d.Rules) > 0:
+		clash = "`= expression` and table rules"
+	default:
+		return nil
+	}
+	return diag.Newf(diag.CodeDecisionBody, d.Line, "decision %q: %s cannot be combined", d.Name, clash).
+		WithSuggestion("split it into two decisions, one using the other")
 }
 
 func parseRule(t string, no, indent int) (model.Rule, error) {
