@@ -725,7 +725,8 @@ func typeText(t ir.Type) string {
 }
 
 // parseDomain interprets an input domain constraint (`in [a..b]`, `>= 0`, `in {..}`)
-// into an ir.Domain for completeness checking. An unrecognized form -> DomNone (no error).
+// into an ir.Domain for completeness checking. Any other form is an error: ignored, it would let the author
+// believe that the verifier knows about it.
 func parseDomain(s string) (ir.Domain, error) {
 	rest := strings.TrimSpace(s)
 	if rest == "" {
@@ -755,26 +756,28 @@ func parseDomain(s string) (ir.Domain, error) {
 		}
 		return dom, nil
 	}
+	unknown := diag.Newf(diag.CodeInputSyntax, 0, "domain %q is not supported", s).
+		WithSuggestion("forms: `in [1..9]`, `in (0..9)`, `>= 0`, `> 0`, `<= 9`, `< 9`, `in {\"a\", \"b\"}`, with literal numbers in ranges and comparisons")
 	node, err := feel.ParseString(rest)
 	if err != nil {
-		return ir.Domain{Kind: ir.DomNone}, nil // not interpretable -> no domain (degradation)
+		return ir.Domain{}, unknown
 	}
 	switch n := node.(type) {
 	case *feel.RangeNode:
 		lo, err := literalValue(n.Start)
 		if err != nil {
-			return ir.Domain{Kind: ir.DomNone}, nil
+			return ir.Domain{}, unknown
 		}
 		hi, err := literalValue(n.End)
 		if err != nil {
-			return ir.Domain{Kind: ir.DomNone}, nil
+			return ir.Domain{}, unknown
 		}
 		return ir.Domain{Kind: ir.DomNumeric, Lo: lo, Hi: hi, LoOpen: n.StartOpen, HiOpen: n.EndOpen}, nil
 	case *feel.Binop:
 		if v, ok := n.Left.(*feel.Var); ok && v.Name == "?" {
 			lit, err := literalValue(n.Right)
 			if err != nil {
-				return ir.Domain{Kind: ir.DomNone}, nil
+				return ir.Domain{}, unknown
 			}
 			switch n.Op {
 			case ">=":
@@ -788,7 +791,7 @@ func parseDomain(s string) (ir.Domain, error) {
 			}
 		}
 	}
-	return ir.Domain{Kind: ir.DomNone}, nil
+	return ir.Domain{}, unknown
 }
 
 // reservedBuiltin lists function names the lowerer handles specially (single-arg built-ins and the

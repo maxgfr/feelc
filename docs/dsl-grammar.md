@@ -42,7 +42,8 @@ decision <name> : <type> {                            # decision table
 ### Input Domains (optional)
 
 `in [a..b]` / `in (a..b)` (open bounds), `>= 0`, `> 0`, `<= 100`, `< 100`, `in { "a", "b" }`
-(enumeration). An unrecognized form is ignored (no domain).
+(enumeration). Any other form is an error, a range of dates included: the verifier cannot use it. The bounds
+are literal numbers, and a domain is checked by `verify`, not when a decision runs.
 
 A numeric input may carry an optional **unit**: `input salary : number >= 0 unit "EUR/month"`. Units
 are checked at compile time (dimensional analysis: `EUR + EUR/month` is rejected) and are a type-level

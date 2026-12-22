@@ -89,6 +89,11 @@ func TestImpossibleDomainsAndBoundsAreErrors(t *testing.T) {
 		"range on a string": {"string >= 0", `"x"`, "needs a number input"},
 		"string comparison": {"string", `< "b"`, "only numbers can be compared"},
 		"string range":      {"string", `["a".."b"]`, "bounds must be numbers"},
+		"dates":             {`date >= date("2026-01-01")`, "-", "is not supported"},
+		"range of dates":    {`date in [date("2026-01-01")..date("2026-12-31")]`, "-", "is not supported"},
+		"computed":          {"number >= 5 * 2", "> 0", "is not supported"},
+		"words":             {"number between 1 and 5", "> 0", "is not supported"},
+		"another operator":  {"number != 0", "> 0", "is not supported"},
 		"in a set":          {"string", `"x", > "b"`, "only numbers can be compared"},
 	} {
 		src := "model \"m\" {}\ninput a : " + c[0] + "\ndecision d : number {\n  needs: a\n  hit: first\n  " + c[1] + " => 1\n  default => 2\n}"

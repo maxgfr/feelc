@@ -118,4 +118,8 @@ describe("inputs the model does not have", () => {
     expect(() => model.evaluate("discount_pct", { ...good, discount_pct: 1 })).toThrow("is a decision");
     model.dispose();
   });
+
+  it("says why a domain is refused", () => {
+    expect(() => feelc.compile('model "m" {}\ninput d : date >= date("2026-01-01")')).toThrow("is not supported");
+  });
 });

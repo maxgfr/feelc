@@ -269,20 +269,21 @@ message gives the line; this is what to change.
 | Refused now | What to change |
 |---|---|
 | An input of another type than declared (`"18"` for a number, `"true"` for a boolean) | Send a JSON number or boolean. `null` is still accepted. |
-| An input the model does not have (a typo, an extra field of the record) | Fix the name, or send only the inputs that `feelc inputs` lists. |
-| An input that has the name of a decision | Send the inputs of that decision: the model computes it. |
+| A name the model does not have (`incom`), when an input that the decision needs is missing | Fix the name: the message gives both, and its best guess. When nothing needed is missing, extra fields of a record are still ignored; the command line names them on stderr. |
+| An input with the name of a decision. It used to replace what the model computes, without a word | Send the inputs of that decision. |
 | A table output or `priority:` value of another type than declared | Fix the value or the declared type. A date is `date("2026-01-31")` or `"2026-01-31"`. A `collect count` decision is a `number`. |
 | A name declared twice (inputs and decisions share their names), a second `default`, `model`, `needs:`, `hit:`, `priority:`, `bracket:`, `applicable if` or `= …` line, the same annotation twice | Keep one, or rename. |
 | A decision with both an expression and table rows, or a `bracket:` with an expression or `applicable if` | Split it into two decisions, one using the other. |
 | A reversed range, `[10..0]`, in a domain, a cell or a bracket | Write `[0..10]`. |
-| An empty domain, `(1..1)` or `in {}`, and one that is no number range on a number input (`string >= 0`) | Give the values the input can have, or remove the domain. |
+| A domain that was ignored because it is not one of the [supported forms](docs/dsl-grammar.md): a range of dates, a computed bound, `!= 0` | Write a supported form, or remove it and say it in a comment or an `@doc`. It had no effect. |
+| An empty domain, `(1..1)` or `in {}`, and a number range on an input that is no number (`string >= 0`) | Give the values the input can have, or remove the domain. |
 | `<`, `>` or a range with strings | List the strings: `"a", "b"`. |
 | In the `model` block, anything other than `rounding: half_even` | Remove it. It had no effect: the engine always rounds half-even. |
 | Text after the `}` of `model`, after the value of an annotation, or after a unit | Put it on its own line, or in a `#` comment. A domain goes before the unit. |
 | On the command line, an argument left over (`serve --ui true --auth-token t` ignored the token) | Remove it. A switch takes no value, or `--ui=true`. |
 
-`feelc fmt` now keeps comments, the `model` block, blank lines and the order of the file, so a file that was
-formatted before may have a few lines to realign.
+`feelc fmt` now keeps comments, the `model` block, blank lines and the order of the file. A file that was
+formatted before stays as it is, unless accented letters had put its columns out of line.
 
 ## Contributing
 
