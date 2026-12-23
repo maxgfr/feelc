@@ -3,7 +3,8 @@
 //      source = the markdown in docs/, so the site never drifts from the repo;
 //   2. generates site/examples.json from examples/*/ (title from spec.md + the .rules text) which
 //      the playground loads into its example picker;
-//   3. checks that every relative link in the generated docs resolves (fails the build otherwise).
+//   3. writes site/sitemap.xml from the same list of pages;
+//   4. checks that every relative link in the generated docs resolves (fails the build otherwise).
 // The raw ADRs in docs/adr/*.md are NOT rendered as site pages — docs/decisions.md is the one-page
 // summary; ADR links resolve to the repo on GitHub. The .wasm module is built separately by the workflow.
 //
@@ -20,6 +21,7 @@ const docsSrc = join(root, "docs");
 const examplesSrc = join(root, "examples");
 const docsOut = join(siteDir, "docs");
 const GH = "https://github.com/maxgfr/feelc";
+const SITE = "https://feelc.maxgfr.fr/";
 
 // Shared chrome injected into every generated page (and mirrored verbatim in the static
 // site/index.html + site/playground/index.html so all surfaces share one identity + theme).
@@ -45,29 +47,123 @@ const THEME_SCRIPT =
 marked.setOptions({ gfm: true, breaks: false });
 
 // Ordered reference docs. The first (`index.html`, from docs/README.md) is the docs landing map. `href`
-// is the output filename under site/docs/; `file` is the source path relative to docs/.
+// is the output filename under site/docs/; `file` is the source path relative to docs/; `description` is
+// what a search engine shows under the title.
 const DOCS = [
-  { href: "index.html", file: "README.md", title: "Overview" },
-  { href: "dsl-grammar.html", file: "dsl-grammar.md", title: "DSL grammar" },
-  { href: "feel-subset.html", file: "feel-subset.md", title: "FEEL subset" },
-  { href: "cli.html", file: "cli.md", title: "CLI reference" },
-  { href: "http-api.html", file: "http-api.md", title: "HTTP API" },
-  { href: "embedding.html", file: "embedding.md", title: "Embed in your app" },
-  { href: "project-mode.html", file: "project-mode.md", title: "Project mode" },
-  { href: "ai-authoring.html", file: "ai-authoring.md", title: "AI authoring" },
-  { href: "mcp.html", file: "mcp.md", title: "MCP server" },
-  { href: "ir-format.html", file: "ir-format.md", title: "IR format" },
-  { href: "error-schema.html", file: "error-schema.md", title: "Error schema" },
-  { href: "architecture.html", file: "architecture.md", title: "Architecture" },
-  { href: "comparison.html", file: "comparison.md", title: "Comparison & gaps" },
-  { href: "conformance.html", file: "conformance.md", title: "Conformance" },
-  { href: "benchmarks.html", file: "benchmarks.md", title: "Benchmarks" },
-  { href: "competitive-report.html", file: "competitive-report.md", title: "Competitive benchmark" },
-  { href: "environments.html", file: "environments.md", title: "Environment matrix" },
-  { href: "decisions.html", file: "decisions.md", title: "Decisions" },
+  {
+    href: "index.html",
+    file: "README.md",
+    title: "Overview",
+    description: "Documentation map of feelc, a DMN/FEEL business rules engine: the language, the command line, the HTTP API, the npm package and the design decisions.",
+  },
+  {
+    href: "dsl-grammar.html",
+    file: "dsl-grammar.md",
+    title: "DSL grammar",
+    description: "Grammar of the .rules language of feelc: models, inputs with their domains, decision tables, hit policies and expressions, with what the parser refuses.",
+  },
+  {
+    href: "feel-subset.html",
+    file: "feel-subset.md",
+    title: "FEEL subset",
+    description: "Which FEEL expressions, operators and built-in functions feelc supports, and which ones its compiler refuses because they are out of its scope.",
+  },
+  {
+    href: "cli.html",
+    file: "cli.md",
+    title: "CLI reference",
+    description: "Every command of the feelc binary, from verify and run to the DMN import and the HTTP server, with their flags, inputs and exit codes.",
+  },
+  {
+    href: "http-api.html",
+    file: "http-api.md",
+    title: "HTTP API",
+    description: "Every route of feelc serve: evaluate decisions, verify and explain a model over HTTP, with body limits, authentication, cross-origin rules and status codes.",
+  },
+  {
+    href: "embedding.html",
+    file: "embedding.md",
+    title: "Embed in your app",
+    description: "Run the feelc rules engine inside a TypeScript app as WebAssembly, in the browser, Node, bundlers and edge runtimes, with the npm package feelc.",
+  },
+  {
+    href: "project-mode.html",
+    file: "project-mode.md",
+    title: "Project mode",
+    description: "Split a large set of business rules into modules linked into one model, with references between modules and one verification for the whole project.",
+  },
+  {
+    href: "ai-authoring.html",
+    file: "ai-authoring.md",
+    title: "AI authoring",
+    description: "How a language model of your choice drafts business rules that the feelc engine then compiles, verifies and runs, with no model at execution time.",
+  },
+  {
+    href: "mcp.html",
+    file: "mcp.md",
+    title: "MCP server",
+    description: "Give a coding agent the feelc engine as a Model Context Protocol server, so it can write rules, verify them, run them and explain their decisions.",
+  },
+  {
+    href: "ir-format.html",
+    file: "ir-format.md",
+    title: "IR format",
+    description: "The compiled form of a feelc model and its binary file: decision graph, normalized tables, bytecode, canonical serialization and the hash of a model.",
+  },
+  {
+    href: "error-schema.html",
+    file: "error-schema.md",
+    title: "Error schema",
+    description: "The errors feelc reports when a rules file does not compile: codes, positions, suggestions and the JSON form that scripts and agents can read.",
+  },
+  {
+    href: "architecture.html",
+    file: "architecture.md",
+    title: "Architecture",
+    description: "A one-page map of the feelc code for contributors: from the parser to the compiler, the verification and the virtual machine that runs decisions.",
+  },
+  {
+    href: "comparison.html",
+    file: "comparison.md",
+    title: "Comparison & gaps",
+    description: "How feelc compares with json-rules-engine, json-logic, GoRules ZEN, node-rules and DMN engines such as Drools, and what it leaves out on purpose.",
+  },
+  {
+    href: "conformance.html",
+    file: "conformance.md",
+    title: "Conformance",
+    description: "What feelc passes and refuses in the official DMN Technology Compatibility Kit, and how it answers the scenarios of six other rule engines.",
+  },
+  {
+    href: "benchmarks.html",
+    file: "benchmarks.md",
+    title: "Benchmarks",
+    description: "Speed of the feelc engine as a native Go binary and as WebAssembly in JavaScript, with the commands that reproduce each measurement.",
+  },
+  {
+    href: "competitive-report.html",
+    file: "competitive-report.md",
+    title: "Competitive benchmark",
+    description: "The same decision and the same 200,000 rows run through feelc and six other rule engines on Node, Go, Rust and the JVM, with the method and the results.",
+  },
+  {
+    href: "environments.html",
+    file: "environments.md",
+    title: "Environment matrix",
+    description: "Where the feelc engine runs, from Go, Node, Bun and Deno to browsers and edge workers, and how each environment is checked.",
+  },
+  {
+    href: "decisions.html",
+    file: "decisions.md",
+    title: "Decisions",
+    description: "The engineering decisions behind feelc, one line each: exact decimals, error semantics, binary format, verification and authoring with a language model.",
+  },
 ];
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// docUrl is the one address of a doc page: the landing page answers at docs/, without its file name.
+const docUrl = (d) => `${SITE}docs/${d.href === "index.html" ? "" : d.href}`;
 
 function sidebar(activeHref) {
   return (
@@ -76,13 +172,25 @@ function sidebar(activeHref) {
   );
 }
 
-function page(title, activeHref, contentHtml) {
+function page(doc, contentHtml) {
+  const title = `${esc(doc.title)} · feelc business rules engine`;
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>feelc docs — ${esc(title)}</title>
+  <title>${title}</title>
+  <meta name="description" content="${esc(doc.description)}" />
+  <link rel="canonical" href="${docUrl(doc)}" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="feelc" />
+  <meta property="og:title" content="${title}" />
+  <meta property="og:description" content="${esc(doc.description)}" />
+  <meta property="og:url" content="${docUrl(doc)}" />
+  <meta property="og:image" content="${SITE}og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
   ${THEME_INIT}
   <link rel="stylesheet" href="../theme.css" />
   <link rel="stylesheet" href="../style.css" />
@@ -99,7 +207,7 @@ function page(title, activeHref, contentHtml) {
     </div>
   </nav>
   <div class="docs">
-    <aside id="docs-aside">${sidebar(activeHref)}</aside>
+    <aside id="docs-aside">${sidebar(doc.href)}</aside>
     <main class="content" id="content">${contentHtml}</main>
   </div>
   ${THEME_SCRIPT}
@@ -130,7 +238,7 @@ function renderDocs() {
     const md = readFileSync(join(docsSrc, d.file), "utf8");
     // a11y: marked emits bare <th> (column headers) — add scope="col" for cell↔header association.
     const html = fixLinks(marked.parse(md)).replace(/<th(\s|>)/g, '<th scope="col"$1');
-    writeFileSync(join(docsOut, d.href), page(d.title, d.href, html));
+    writeFileSync(join(docsOut, d.href), page(d, html));
     console.log("docs:", d.href);
   }
 }
@@ -157,6 +265,17 @@ function checkLinks() {
   walk(docsOut);
   if (broken.length) throw new Error(`broken relative link(s) in generated docs:\n  ${broken.join("\n  ")}`);
   console.log("link check: ok");
+}
+
+// buildSitemap lists the pages of the site: the static ones and every generated doc.
+function buildSitemap() {
+  const urls = [SITE, `${SITE}playground/`, ...DOCS.map(docUrl)];
+  const body = urls.map((u) => `  <url><loc>${u}</loc></url>\n`).join("");
+  writeFileSync(
+    join(siteDir, "sitemap.xml"),
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}</urlset>\n`,
+  );
+  console.log(`sitemap: ${urls.length} pages → site/sitemap.xml`);
 }
 
 // title pulls the first markdown heading (or first non-empty line) from a markdown file.
@@ -211,4 +330,5 @@ renderDocs();
 copyShared();
 copyTheme();
 buildExamples();
+buildSitemap();
 checkLinks();
