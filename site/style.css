@@ -104,3 +104,13 @@ footer.site { text-align: center; color: var(--muted); font-size: 13px; padding:
   body.nav-open .docs aside { display: block; }
   .docs .content { padding: 20px; }
 }
+
+/* A phone has no room for the whole bar: the name and the links stay on one line, whole. */
+@media (max-width: 560px) {
+  .nav { gap: 12px; padding: 12px 14px; }
+  .nav .brand span { display: none; }
+  .nav .links { gap: 12px; }
+  .nav .links a { white-space: nowrap; }
+  /* The same address as the Playground link. */
+  .nav .links a.cta { display: none; }
+}

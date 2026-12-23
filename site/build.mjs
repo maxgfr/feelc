@@ -192,6 +192,7 @@ function page(doc, contentHtml) {
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   ${THEME_INIT}
+  <link rel="icon" href="../icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="../theme.css" />
   <link rel="stylesheet" href="../style.css" />
 </head>
