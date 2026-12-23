@@ -211,6 +211,9 @@ function page(doc, contentHtml) {
     <aside id="docs-aside">${sidebar(doc.href)}</aside>
     <main class="content" id="content">${contentHtml}</main>
   </div>
+  <footer class="site">
+    feelc · Apache-2.0 · <a href="${GH}" target="_blank" rel="noopener">github.com/maxgfr/feelc</a> · <a href="https://maxgfr.fr/">Maxime Golfier</a>
+  </footer>
   ${THEME_SCRIPT}
 </body>
 </html>
