@@ -71,6 +71,13 @@ func (c *unitChecker) unitOf(name string, line int) (units.Unit, error) {
 func (c *unitChecker) inferRange(p *ir.ExprProgram, lo, hi, line int) (units.Unit, error) {
 	var st []units.Unit
 	push := func(u units.Unit) { st = append(st, u) }
+	combined := func(u units.Unit) error {
+		if err := u.Check(); err != nil {
+			return diag.Wrap(diag.CodeUnsupported, line, "unit analysis", err)
+		}
+		push(u)
+		return nil
+	}
 	pop1 := func() (units.Unit, bool) {
 		if len(st) < 1 {
 			return nil, false
@@ -129,14 +136,18 @@ func (c *unitChecker) inferRange(p *ir.ExprProgram, lo, hi, line int) (units.Uni
 			if !ok {
 				return bad()
 			}
-			push(a.Mul(b))
+			if err := combined(a.Mul(b)); err != nil {
+				return nil, err
+			}
 			i++
 		case ir.OpDivOp:
 			a, b, ok := pop2()
 			if !ok {
 				return bad()
 			}
-			push(a.Div(b))
+			if err := combined(a.Div(b)); err != nil {
+				return nil, err
+			}
 			i++
 		case ir.OpNeg, ir.OpFloor, ir.OpCeil, ir.OpRound, ir.OpAbs, ir.OpTrunc:
 			// unary, unit-preserving

@@ -80,7 +80,8 @@ type Checker struct {
 	cm      *ir.CompiledModel
 	index   map[string]int
 	results map[string]result
-	path    []string // decisions being inferred, to find a cycle
+	path    []string       // decisions being inferred, to find a cycle
+	depth   map[string]int // position of each of them in path
 }
 
 type result struct {
@@ -89,7 +90,7 @@ type result struct {
 }
 
 func New(cm *ir.CompiledModel) *Checker {
-	c := &Checker{cm: cm, index: map[string]int{}, results: map[string]result{}}
+	c := &Checker{cm: cm, index: map[string]int{}, results: map[string]result{}, depth: map[string]int{}}
 	for i := range cm.Decisions {
 		c.index[cm.Decisions[i].Name] = i
 	}
@@ -117,12 +118,11 @@ func (c *Checker) Decision(name string) (Kind, error) {
 		return Null, fmt.Errorf("%q is not declared", name)
 	}
 	d := &c.cm.Decisions[i]
-	for j, n := range c.path {
-		if n == name {
-			return Null, diag.Newf(diag.CodeUnsupported, d.Line, "decision %q depends on itself: %s", name,
-				strings.Join(append(c.path[j:len(c.path):len(c.path)], name), " -> "))
-		}
+	if j, ok := c.depth[name]; ok {
+		return Null, diag.Newf(diag.CodeUnsupported, d.Line, "decision %q depends on itself: %s", name,
+			strings.Join(append(c.path[j:len(c.path):len(c.path)], name), " -> "))
 	}
+	c.depth[name] = len(c.path)
 	c.path = append(c.path, name)
 	var r result
 	if d.Kind == ir.KindTable {
@@ -133,6 +133,7 @@ func (c *Checker) Decision(name string) (Kind, error) {
 		r.kind, r.err = c.expr(d.Expr, 0, len(d.Expr.Code), nil)
 	}
 	c.path = c.path[:len(c.path)-1]
+	delete(c.depth, name)
 	var de *diag.Error
 	if r.err != nil && !errors.As(r.err, &de) {
 		r.err = diag.Newf(diag.CodeType, d.Line, "decision %q: %v", name, r.err)

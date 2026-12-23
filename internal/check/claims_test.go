@@ -19,7 +19,7 @@ func TestParseFileRefuses(t *testing.T) {
 		`{"claims":` + good + `}`:                              "must be a list",
 		`{"claims":[` + good + `],"clams":[]}`:                 `unknown field "clams"`,
 		`{"claims":[` + good + `],"claims":[]}`:                `"claims" is given twice`,
-		`{"claims":[` + good + `]} {"claims":[]}`:              "after the end",
+		`{"claims":[` + good + `]} {"claims":[]}`:              "after top-level value",
 		`[` + good + `]`:                                       "expected a JSON object",
 		`null`:                                                 "expected a JSON object",
 		`{"claims":[` + good + `,{"expect":2}]}`:               "claim 2: `decision` is missing",

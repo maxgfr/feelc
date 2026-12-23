@@ -1,6 +1,7 @@
 package strictjson
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -9,9 +10,9 @@ func TestUnmarshal(t *testing.T) {
 	if err := Unmarshal([]byte(` {"a": 9007199254740993, "b": [{"a": 1}, {"a": 2}]} `), &v); err != nil || v["a"] == nil {
 		t.Fatalf("%v %v", v, err)
 	}
-	for _, text := range []string{``, `{`, `{"a":1} {}`, `{"a":1,"a":2}`, `{"b":[{"a":1,"a":1}]}`, `{"a":1]`, `{"a":1} x`} {
+	for _, text := range []string{strings.Repeat("[", 1<<20), strings.Repeat("[", 1<<20) + strings.Repeat("]", 1<<20), ``, `{`, `{"a":1} {}`, `{"a":1,"a":2}`, `{"b":[{"a":1,"a":1}]}`, `{"a":1]`, `{"a":1} x`} {
 		if err := Unmarshal([]byte(text), &v); err == nil {
-			t.Errorf("%s: accepted", text)
+			t.Errorf("%.40s: accepted", text)
 		}
 	}
 }

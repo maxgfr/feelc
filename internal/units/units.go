@@ -14,6 +14,18 @@ import (
 // Unit maps a base symbol to its (non-zero) exponent. The nil/empty Unit is dimensionless.
 type Unit map[string]int
 
+// MaxSymbols bounds the base symbols of one unit. Every operation copies the units it combines, so a product
+// of thousands of units would cost the square of its length.
+const MaxSymbols = 64
+
+// Check refuses a unit with too many base symbols.
+func (u Unit) Check() error {
+	if len(u) > MaxSymbols {
+		return fmt.Errorf("a unit can combine at most %d symbols, this one has %d", MaxSymbols, len(u))
+	}
+	return nil
+}
+
 // Parse reads a unit string: numerator and denominator factors separated by "/", factors within a
 // side separated by "." or "*", each factor an alphanumeric symbol with an optional "^n" exponent
 // (e.g. "EUR", "EUR/month", "kg.m/s^2", "person.year"). Empty string => dimensionless.
@@ -36,7 +48,7 @@ func Parse(s string) (Unit, error) {
 		}
 	}
 	u.normalize()
-	return u, nil
+	return u, u.Check()
 }
 
 func addSide(u Unit, side string, sign int) error {

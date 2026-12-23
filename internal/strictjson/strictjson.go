@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 )
 
 // Unmarshal decodes the one document of data into v. Numbers in an `any` are json.Number, exact. Two equal
@@ -27,17 +26,11 @@ func decoder(data []byte) *json.Decoder {
 }
 
 func check(data []byte) error {
-	d := decoder(data)
-	if err := checkValue(d); err != nil {
-		if errors.Is(err, io.EOF) {
-			return io.ErrUnexpectedEOF
-		}
+	// The whole text first: its syntax, its end, and a limit on how deep it nests, which Token does not have.
+	if err := json.Unmarshal(data, new(json.RawMessage)); err != nil {
 		return err
 	}
-	if _, err := d.Token(); err != io.EOF {
-		return errors.New("there is something after the end of the JSON value")
-	}
-	return nil
+	return checkValue(decoder(data))
 }
 
 func checkValue(d *json.Decoder) error {

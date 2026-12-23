@@ -20,6 +20,8 @@ import (
 const (
 	maxInlineDepth = 256     // max depth of the inlining chain
 	maxInstrBudget = 200_000 // max number of bytecode instructions emitted for an expression
+	// maxInlinedTotal bounds the whole model: many short decisions can each call a large BKM.
+	maxInlinedTotal = 1_000_000
 )
 
 // naSentinel is an internal FEEL var name (unreachable from source — it contains a NUL) that the
@@ -27,8 +29,8 @@ const (
 // branch of an `if` (see compiler.go).
 const naSentinel = "\x00__na__"
 
-func lowerExpr(node feel.Node, bkms map[string]model.BKM) (*ir.ExprProgram, error) {
-	l := &lowerer{prog: &ir.ExprProgram{}, varIdx: map[string]int{}, bkms: bkms, recursive: recursiveBKMs(bkms)}
+func lowerExpr(node feel.Node, bkms *bkmTable) (*ir.ExprProgram, error) {
+	l := &lowerer{prog: &ir.ExprProgram{}, varIdx: map[string]int{}, bkms: bkms}
 	if err := l.emit(node); err != nil {
 		return nil, err
 	}
@@ -39,45 +41,61 @@ func lowerExpr(node feel.Node, bkms map[string]model.BKM) (*ir.ExprProgram, erro
 type lowerer struct {
 	prog        *ir.ExprProgram
 	varIdx      map[string]int
-	bkms        map[string]model.BKM // known BKMs (inlinable invocations)
-	recursive   map[string]bool      // BKMs on a cycle (self/mutual) — invocation forbidden
-	inlineDepth int                  // current inlining depth (anti-explosion guard)
+	bkms        *bkmTable
+	inlineDepth int // current inlining depth (anti-explosion guard)
 }
 
-// recursiveBKMs statically computes the set of BKMs that invoke themselves,
-// directly or via a cycle (mutual) — detected by transitive closure of the call graph.
+// bkmTable holds what lowering needs to know about the BKMs of a model. It is built once per model: a
+// model can have as many BKMs as it has expressions that call them.
+type bkmTable struct {
+	decl      map[string]model.BKM // known BKMs (inlinable invocations)
+	recursive map[string]bool      // BKMs on a cycle (self/mutual) — invocation forbidden
+	inlined   int                  // instructions that inlining has added to the model so far
+}
+
+func newBKMTable(decl map[string]model.BKM) *bkmTable {
+	return &bkmTable{decl: decl, recursive: recursiveBKMs(decl)}
+}
+
+// recursiveBKMs statically computes the set of BKMs that invoke themselves, directly or via a cycle
+// (mutual): the strongly connected components of the call graph (Tarjan), so one pass over it.
 // Distinguishing this STATIC cycle from `f(f(x))` nesting (legitimate, acyclic) is crucial:
 // an inlining-stack guard would conflate the two (a call in argument position is NOT
 // a cycle). Recursive BKMs are rejected at invocation; the residual graph is acyclic
 // so inlining terminates.
 func recursiveBKMs(bkms map[string]model.BKM) map[string]bool {
-	calls := make(map[string]map[string]bool, len(bkms))
-	for name, b := range bkms {
-		set := map[string]bool{}
-		collectBKMCalls(b.Body.Node, bkms, set)
-		calls[name] = set
-	}
 	rec := map[string]bool{}
-	for name := range bkms {
-		// name is recursive if it reaches itself in ≥1 edge.
-		seen := map[string]bool{}
-		var reaches func(cur string) bool
-		reaches = func(cur string) bool {
-			for callee := range calls[cur] {
-				if callee == name {
-					return true
-				}
-				if !seen[callee] {
-					seen[callee] = true
-					if reaches(callee) {
-						return true
-					}
-				}
+	index := make(map[string]int, len(bkms)) // order of the visit, from 1
+	done := make(map[string]bool, len(bkms)) // its component is complete
+	var stack []string
+	var visit func(name string) int
+	visit = func(name string) int {
+		index[name] = len(index) + 1
+		low, at := index[name], len(stack)
+		stack = append(stack, name)
+		calls := map[string]bool{}
+		collectBKMCalls(bkms[name].Body.Node, bkms, calls)
+		for callee := range calls {
+			switch {
+			case index[callee] == 0:
+				low = min(low, visit(callee))
+			case !done[callee]:
+				low = min(low, index[callee])
 			}
-			return false
 		}
-		if reaches(name) {
-			rec[name] = true
+		if low == index[name] {
+			component := stack[at:]
+			stack = stack[:at]
+			for _, member := range component {
+				done[member] = true
+				rec[member] = len(component) > 1 || calls[name]
+			}
+		}
+		return low
+	}
+	for name := range bkms {
+		if index[name] == 0 {
+			visit(name)
 		}
 	}
 	return rec
@@ -331,14 +349,14 @@ func (l *lowerer) emitBKMCall(fc *feel.FunCall) error {
 		return diag.Newf(diag.CodeUnsupported, 0, "invocation: only `name(...)` is supported, got %s", fc.FunRef.Repr())
 	}
 	name := ref.Name
-	bkm, ok := l.bkms[name]
+	bkm, ok := l.bkms.decl[name]
 	if !ok {
 		return diag.Newf(diag.CodeUnsupported, 0, "invocation %q: unknown BKM", name).
 			WithSuggestion("declare `bkm " + name + "(...)` or check the name")
 	}
 	// Recursion (self or mutual) detected STATICALLY: outright refusal. Acyclic nesting
 	// `f(f(x))` is NOT recursive and remains allowed.
-	if l.recursive[name] {
+	if l.bkms.recursive[name] {
 		return diag.Newf(diag.CodeUnsupported, 0,
 			"BKM recursion forbidden: %q invokes itself (directly or in a cycle)", name)
 	}
@@ -366,10 +384,18 @@ func (l *lowerer) emitBKMCall(fc *feel.FunCall) error {
 		return diag.Newf(diag.CodeUnsupported, 0,
 			"excessive BKM inlining depth (> %d) on %q — nesting too deep", maxInlineDepth, name)
 	}
+	start := len(l.prog.Code)
 	body := substitute(bkm.Body.Node, subst)
 	err := l.emit(body)
 	l.inlineDepth--
-	return err
+	if err != nil || l.inlineDepth > 0 {
+		return err
+	}
+	if l.bkms.inlined += len(l.prog.Code) - start; l.bkms.inlined > maxInlinedTotal {
+		return diag.Newf(diag.CodeUnsupported, 0,
+			"model too large to compile (BKM inlining adds more than %d instructions)", maxInlinedTotal)
+	}
+	return nil
 }
 
 // substitute clones a FEEL node, replacing each *feel.Var{Name ∈ subst} by the

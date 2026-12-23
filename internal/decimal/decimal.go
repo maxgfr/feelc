@@ -16,8 +16,15 @@ var Ctx = func() *apd.Context {
 	return c
 }()
 
+// MaxLength bounds the text of one number. Reading a number costs the square of its length: one of a few
+// million digits would keep a server busy for minutes.
+const MaxLength = 1000
+
 // Parse reads an exact decimal from its source representation (the .rules literal).
 func Parse(s string) (*apd.Decimal, error) {
+	if len(s) > MaxLength {
+		return nil, fmt.Errorf("number too long: %d characters, at most %d", len(s), MaxLength)
+	}
 	d, _, err := apd.NewFromString(s)
 	if err != nil {
 		return nil, fmt.Errorf("invalid decimal %q: %w", s, err)

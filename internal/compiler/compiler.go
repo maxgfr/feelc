@@ -61,22 +61,27 @@ func Compile(m *model.Model) (*ir.CompiledModel, error) {
 	for _, d := range m.Decisions {
 		valid[d.Name] = true
 	}
-	bkms := map[string]model.BKM{}
+	decl := map[string]model.BKM{}
 	for _, b := range m.BKMs {
 		if reservedBuiltin[b.Name] {
 			return nil, diag.Newf(diag.CodeUnsupported, b.Line, "BKM %q uses a reserved built-in name", b.Name).
 				WithSuggestion("rename the BKM (reserved: date, duration, floor, ceiling, round, not)")
 		}
-		bkms[b.Name] = b
+		decl[b.Name] = b
+	}
+	bkms := newBKMTable(decl)
+	declared := make(map[string]model.TypeDecl, len(m.Types))
+	for _, t := range m.Types {
+		declared[t.Name] = t
 	}
 	for _, d := range m.Decisions {
-		dec, err := compileDecision(m, valid, bkms, d)
+		dec, err := compileDecision(declared, valid, bkms, d)
 		if err != nil {
 			return nil, err
 		}
 		cm.Decisions = append(cm.Decisions, dec)
 	}
-	if err := checkTypes(m, cm); err != nil {
+	if err := checkTypes(m, declared, cm); err != nil {
 		return nil, err
 	}
 	if err := checkUnits(cm, inputUnits); err != nil {
@@ -97,7 +102,7 @@ func Compile(m *model.Model) (*ir.CompiledModel, error) {
 
 // checkTypes refuses a comparison between two types, which no value can satisfy, and an expression that
 // gives another type than its decision declares: the tables that read the decision rely on that type.
-func checkTypes(m *model.Model, cm *ir.CompiledModel) error {
+func checkTypes(m *model.Model, declared map[string]model.TypeDecl, cm *ir.CompiledModel) error {
 	if err := typecheck.Check(cm); err != nil {
 		return err
 	}
@@ -111,7 +116,7 @@ func checkTypes(m *model.Model, cm *ir.CompiledModel) error {
 			return err
 		}
 		want := typecheck.Context // a declared `type`: outputColumns refused the others
-		if _, isContext := m.Type(d.TypeName); !isContext {
+		if _, isContext := declared[d.TypeName]; !isContext {
 			want = typecheck.Of(irType(model.Type(d.TypeName)))
 		}
 		if got = got &^ typecheck.List; got != want && got != typecheck.Null { // a list goes by the type of its items
@@ -174,7 +179,7 @@ func checkDuplicates(m *model.Model) error {
 	return nil
 }
 
-func compileDecision(m *model.Model, valid map[string]bool, bkms map[string]model.BKM, d model.Decision) (ir.Decision, error) {
+func compileDecision(declared map[string]model.TypeDecl, valid map[string]bool, bkms *bkmTable, d model.Decision) (ir.Decision, error) {
 	if d.Unit != "" && d.Expr == nil {
 		return ir.Decision{}, diag.Newf(diag.CodeUnsupported, d.Line, "decision %q: only an expression can state its unit", d.Name).
 			WithSuggestion("remove the unit")
@@ -183,7 +188,7 @@ func compileDecision(m *model.Model, valid map[string]bool, bkms map[string]mode
 		return compileBracket(valid, bkms, d)
 	}
 	if d.Expr != nil {
-		if _, _, err := outputColumns(m, d); err != nil {
+		if _, _, err := outputColumns(declared, d); err != nil {
 			return ir.Decision{}, err
 		}
 		// Applicability: gate the expression so a non-applicable case yields a non-applicable value
@@ -224,7 +229,7 @@ func compileDecision(m *model.Model, valid map[string]bool, bkms map[string]mode
 	if err != nil {
 		return ir.Decision{}, err
 	}
-	outNames, outTypes, err := outputColumns(m, d)
+	outNames, outTypes, err := outputColumns(declared, d)
 	if err != nil {
 		return ir.Decision{}, err
 	}
@@ -351,7 +356,7 @@ func irMeta(m model.Meta) ir.Meta {
 // the marginal-rate tax of `x` is the sum over tranches [lo,hi) at rate r of
 // (clamp(x, lo, hi) - lo) * r, expressed with if/then/else + arithmetic and reusing lowerExpr. The
 // top tranche is written `>= lo` (unbounded). Rates may use percent literals (`30%`).
-func compileBracket(valid map[string]bool, bkms map[string]model.BKM, d model.Decision) (ir.Decision, error) {
+func compileBracket(valid map[string]bool, bkms *bkmTable, d model.Decision) (ir.Decision, error) {
 	if model.Type(d.TypeName) != model.TypeNumber {
 		return ir.Decision{}, diag.Newf(diag.CodeUnsupported, d.Line, "bracket decision %q must be `: number`", d.Name)
 	}
@@ -426,12 +431,12 @@ func outputSrcs(cells []model.Cell) []string {
 
 // outputColumns derives the output columns and their types from the decision's type:
 // scalar builtin -> 1 output (name = decision); context type -> the fields, in order.
-func outputColumns(m *model.Model, d model.Decision) ([]string, []ir.Type, error) {
+func outputColumns(declared map[string]model.TypeDecl, d model.Decision) ([]string, []ir.Type, error) {
 	switch model.Type(d.TypeName) {
 	case model.TypeNumber, model.TypeString, model.TypeBool, model.TypeDate, model.TypeDuration:
 		return []string{d.Name}, []ir.Type{irType(model.Type(d.TypeName))}, nil
 	}
-	td, ok := m.Type(d.TypeName)
+	td, ok := declared[d.TypeName]
 	if !ok {
 		return nil, nil, diag.Newf(diag.CodeUnknownType2, d.Line, "decision %q: unknown type %q", d.Name, d.TypeName).
 			WithSuggestion("types: number, string, boolean, or a declared `type ... = context { ... }`")
@@ -469,7 +474,7 @@ func literalOutputs(cells []model.Cell, names []string, types []ir.Type, dec str
 func outputValue(node feel.Node) (ir.Value, error) {
 	if fc, ok := node.(*feel.FunCall); ok {
 		if ref, ok := fc.FunRef.(*feel.Var); ok && (ref.Name == "date" || ref.Name == "duration") {
-			prog, err := lowerExpr(node, nil)
+			prog, err := lowerExpr(node, &bkmTable{})
 			if err != nil {
 				return ir.Value{}, err
 			}
@@ -480,7 +485,7 @@ func outputValue(node feel.Node) (ir.Value, error) {
 }
 
 // normalizeCell transforms a condition cell into a geometric CellTest (or Op=Prog).
-func normalizeCell(c model.Cell, valid map[string]bool, bkms map[string]model.BKM, dec string) (ir.CellTest, error) {
+func normalizeCell(c model.Cell, valid map[string]bool, bkms *bkmTable, dec string) (ir.CellTest, error) {
 	if c.Dash {
 		return ir.CellTest{Op: ir.OpAny, Src: c.Src, Line: c.Line}, nil
 	}
@@ -494,7 +499,7 @@ func normalizeCell(c model.Cell, valid map[string]bool, bkms map[string]model.BK
 	return ct, nil
 }
 
-func normalizeNode(node feel.Node, src string, valid map[string]bool, bkms map[string]model.BKM, dec string, line, col int) (ir.CellTest, error) {
+func normalizeNode(node feel.Node, src string, valid map[string]bool, bkms *bkmTable, dec string, line, col int) (ir.CellTest, error) {
 	switch n := node.(type) {
 	case *feel.RangeNode:
 		lo, err := literalValue(n.Start)
@@ -565,7 +570,7 @@ func normalizeNode(node feel.Node, src string, valid map[string]bool, bkms map[s
 
 // negateCell normalizes `not(...)` into a cell: an inverted geometric test (Negate), or an
 // OpNot applied to the program for a non-geometric test (Op=Prog). Outright failure on kwargs / 0 args.
-func negateCell(n *feel.FunCall, src string, valid map[string]bool, bkms map[string]model.BKM, dec string, line, col int) (ir.CellTest, error) {
+func negateCell(n *feel.FunCall, src string, valid map[string]bool, bkms *bkmTable, dec string, line, col int) (ir.CellTest, error) {
 	if len(n.Args) == 0 {
 		return ir.CellTest{}, diag.Newf(diag.CodeUnsupported, line, "cell %q: `not()` expects at least one test", src).WithCol(col)
 	}
@@ -603,7 +608,7 @@ func negateCell(n *feel.FunCall, src string, valid map[string]bool, bkms map[str
 }
 
 // progCell compiles a cell into a boolean expression (bytecode layer), `?` = column value.
-func progCell(node feel.Node, valid map[string]bool, bkms map[string]model.BKM, dec string, line, col int) (ir.CellTest, error) {
+func progCell(node feel.Node, valid map[string]bool, bkms *bkmTable, dec string, line, col int) (ir.CellTest, error) {
 	prog, err := lowerExpr(node, bkms)
 	if err != nil {
 		return ir.CellTest{}, diag.Wrap(diag.CodeUnsupported, line, "cell", err).WithCol(col)
