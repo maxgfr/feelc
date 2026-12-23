@@ -5,8 +5,9 @@
       "@semantic-release/commit-analyzer",
       {
         "parserOpts": {
-          "headerPattern": "^(\\w*)(?:\\((.*)\\))?!?: (.*)$",
-          "breakingHeaderPattern": "^(\\w*)(?:\\((.*)\\))?!: (.*)$"
+          "headerPattern": "^(\\w*)(?:\\(([^()]*)\\))?!?: (.*)$",
+          "breakingHeaderPattern": "^(\\w*)(?:\\(([^()]*)\\))?!: (.*)$",
+          "noteKeywords": ["BREAKING CHANGE:", "BREAKING-CHANGE:"]
         }
       }
     ],
@@ -14,8 +15,9 @@
       "@semantic-release/release-notes-generator",
       {
         "parserOpts": {
-          "headerPattern": "^(\\w*)(?:\\((.*)\\))?!?: (.*)$",
-          "breakingHeaderPattern": "^(\\w*)(?:\\((.*)\\))?!: (.*)$"
+          "headerPattern": "^(\\w*)(?:\\(([^()]*)\\))?!?: (.*)$",
+          "breakingHeaderPattern": "^(\\w*)(?:\\(([^()]*)\\))?!: (.*)$",
+          "noteKeywords": ["BREAKING CHANGE:", "BREAKING-CHANGE:"]
         }
       }
     ],
