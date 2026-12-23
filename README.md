@@ -276,9 +276,12 @@ contradict each other. What the engine cannot fully interpret is now refused bef
 | In a project, a `uses` input declared with another type than the decision it is bound to | Declare the type of that decision. |
 | A claims file without `claims`, with an empty list, or with an unknown field (`claim`, `expected`), and a claim without `decision` or `expect`. The same goes for `POST /v1/check`, `/v1/ingest` and `feelc_check` | Fix the name. `null` can be expected. |
 | The same key twice in `--input`, in a claims file or in the file given to `mcp install --path` | Keep one. |
+| A number of more than 1,000 characters, a unit that combines more than 64 symbols, a model whose `bkm` calls expand to more than a million instructions | Shorten it. Such a model kept a server busy for minutes. |
 
 - `verify` now reports a gap for a table without any rule, and next to a bound of more than 34 digits. A project
   is `warnings` instead of `clean` when a module relies on a domain that the decision it is bound to may leave.
+- `verify` stops after about a billion steps and calls the tables it did not finish "not proven", for instance a
+  table of 100,000 rows. It lists at most a million pairs of rules in conflict.
 - The `ETag` of a module is the hash of its text, not of the compiled model: a client that sends the `hash` of
   `GET /v1/modules` as `If-Match` must send its `etag` instead.
 

@@ -30,6 +30,13 @@ import (
 // gridBudget bounds the size of the atomic grid (anti-explosion guard).
 const gridBudget = 500_000
 
+// budget bounds what one model can cost, all its tables together: a request can hold thousands of tables,
+// each within gridBudget. work counts elementary steps, about a second for all of them; conflicts counts the
+// rules named in the conflicts, which would otherwise take the square of the size of the table to list.
+type budget struct{ work, conflicts int }
+
+func newBudget() *budget { return &budget{work: 1_000_000_000, conflicts: 1_000_000} }
+
 // maxWitnessesPerKind limits the number of counterexamples reported per category.
 const maxWitnessesPerKind = 5
 
@@ -88,6 +95,7 @@ func (r *Report) Blockers() int {
 // Verify analyzes all decision tables of a compiled model.
 func Verify(cm *ir.CompiledModel) *Report {
 	rep := &Report{}
+	left := newBudget()
 	types := typecheck.New(cm)
 	for i := range cm.Decisions {
 		d := &cm.Decisions[i]
@@ -99,7 +107,7 @@ func Verify(cm *ir.CompiledModel) *Report {
 			continue
 		}
 		if d.Kind == ir.KindTable {
-			verifyTable(cm, d, rep)
+			verifyTable(cm, d, rep, left)
 		}
 	}
 	return rep
@@ -116,7 +124,7 @@ type dim struct {
 // decision (added its findings), false to leave the default not-verifiable.
 var smtProve func(cm *ir.CompiledModel, d *ir.Decision, rep *Report) bool
 
-func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
+func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget) {
 	t := d.Table
 
 	// Priority hygiene — checked independently of geometric provability (so it also covers Op=Prog
@@ -150,6 +158,11 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 				Message: fmt.Sprintf("the bounds of column %q are too far apart to be tested — not proven: %v", col, err)})
 			return
 		}
+		if len(dm.witnesses) == 0 { // the compiler refuses an empty domain, an .ir.bin can hold one
+			rep.add(Finding{Decision: d.Name, Kind: KindNotVerifiable, Severity: SevWarning,
+				Message: fmt.Sprintf("no value of column %q is in its domain — not proven", col)})
+			return
+		}
 		dims[j] = dm
 		size *= len(dm.witnesses)
 		if size > gridBudget {
@@ -157,6 +170,29 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 				Message: fmt.Sprintf("verification grid too large (> %d) — not proven exhaustively", gridBudget)})
 			return
 		}
+	}
+
+	work := size * (64 + len(t.Rules) + len(dims)*(1+len(t.Rules)/64))
+	for j, dm := range dims {
+		for _, r := range t.Rules {
+			work += len(dm.witnesses) * negatedLists(r.Conds[j])
+		}
+	}
+	if work > left.work {
+		rep.add(Finding{Decision: d.Name, Kind: KindNotVerifiable, Severity: SevWarning,
+			Message: "the model has too many cases to test in reasonable time — this table is not proven"})
+		return
+	}
+	left.work -= work
+	cols := make([]*column, len(dims))
+	for j, dm := range dims {
+		c, err := newColumn(dm.witnesses, t.Rules, j)
+		if err != nil {
+			rep.add(Finding{Decision: d.Name, Kind: KindNotVerifiable, Severity: SevWarning,
+				Message: "analysis impossible (type inconsistency in a cell): " + err.Error()})
+			return
+		}
+		cols[j] = c
 	}
 
 	// Completeness (absence of gaps) only makes sense for single-hit policies:
@@ -169,6 +205,7 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 	allCovered := true
 	gaps := 0
 	conflicts := map[string]Finding{}
+	unlisted := false
 
 	// Subsumption matrix (bitset): subset[a] has bit b set if "A ⊆ B" remains possible. Initialized
 	// all-true, we clear bit b as soon as a witness point covered by A is NOT covered by B.
@@ -189,17 +226,7 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 		}
 	}
 
-	err := eachPoint(dims, func(point []ir.Value) error {
-		var covering []int
-		for ri := range t.Rules {
-			ok, err := ruleMatches(t.Rules[ri], point)
-			if err != nil {
-				return err
-			}
-			if ok {
-				covering = append(covering, ri)
-			}
-		}
+	eachPoint(cols, len(t.Rules), func(point []ir.Value, covering []int) {
 		if trackSub {
 			var coverMask uint64
 			for _, ri := range covering {
@@ -222,22 +249,20 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 			if singleHit {
 				gaps++
 			}
-			return nil
+			return
 		}
 		for _, ri := range covering {
 			everCovers[ri] = true
 		}
 		everFirst[covering[0]] = true
 		if len(covering) >= 2 {
-			recordConflict(d.Name, t, covering, dims, point, conflicts)
+			if left.conflicts > 0 || len(conflicts) == 0 { // one is enough to block
+				left.conflicts -= recordConflict(d.Name, t, covering, dims, point, conflicts)
+			} else {
+				unlisted = true
+			}
 		}
-		return nil
 	})
-	if err != nil {
-		rep.add(Finding{Decision: d.Name, Kind: KindNotVerifiable, Severity: SevWarning,
-			Message: "analysis impossible (type inconsistency in a cell): " + err.Error()})
-		return
-	}
 
 	if singleHit && gaps > maxWitnessesPerKind {
 		rep.add(Finding{Decision: d.Name, Kind: KindGap, Severity: SevInfo,
@@ -245,6 +270,9 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report) {
 	}
 	for _, f := range sortedConflicts(conflicts) {
 		rep.add(f)
+	}
+	if unlisted {
+		rep.add(Finding{Decision: d.Name, Kind: KindConflict, Severity: SevInfo, Message: "(there can be more conflicts, not listed)"})
 	}
 
 	// Dead / masked rules.
@@ -309,23 +337,15 @@ func checkPriorityCoverage(dec string, t *ir.DecisionTable, rep *Report) {
 	if len(t.Priority) == 0 {
 		return
 	}
-	seen := map[string]bool{}
+	seen := map[string]bool{} // by value, as valueStr writes it: one text per value
+	for _, p := range t.Priority {
+		seen[valueStr(p)] = true
+	}
 	for ri := range t.Rules {
 		if len(t.Rules[ri].Outputs) == 0 {
 			continue
 		}
-		v := t.Rules[ri].Outputs[0] // rank() ranks on the first output column
-		ranked := false
-		for _, p := range t.Priority {
-			if ir.ValueEq(v, p) {
-				ranked = true
-				break
-			}
-		}
-		if ranked {
-			continue
-		}
-		key := valueStr(v)
+		key := valueStr(t.Rules[ri].Outputs[0]) // rank() ranks on the first output column
 		if seen[key] {
 			continue
 		}
@@ -383,11 +403,13 @@ func ruleMatches(r ir.Rule, point []ir.Value) (bool, error) {
 	return true, nil
 }
 
-func recordConflict(dec string, t *ir.DecisionTable, covering []int, dims []dim, point []ir.Value, out map[string]Finding) {
+// recordConflict adds the conflict of a point, if there is one, and returns the number of rules it names.
+func recordConflict(dec string, t *ir.DecisionTable, covering []int, dims []dim, point []ir.Value, out map[string]Finding) int {
 	switch t.HitPolicy {
 	case ir.HitUnique:
 		out[ruleKey(covering)] = Finding{Decision: dec, Kind: KindConflict, Severity: SevError,
 			Message: "hit policy UNIQUE: several rules overlap", Witness: witnessMap(dims, point), Rules: oneBased(covering)}
+		return len(covering)
 	case ir.HitAny:
 		// Conflict only if the outputs diverge.
 		ref := t.Rules[covering[0]].Outputs
@@ -395,11 +417,12 @@ func recordConflict(dec string, t *ir.DecisionTable, covering []int, dims []dim,
 			if !outputsEqual(t.Rules[ri].Outputs, ref) {
 				out[ruleKey(covering)] = Finding{Decision: dec, Kind: KindConflict, Severity: SevError,
 					Message: "hit policy ANY: overlapping rules with divergent outputs", Witness: witnessMap(dims, point), Rules: oneBased(covering)}
-				return
+				return len(covering)
 			}
 		}
 	}
 	// FIRST/PRIORITY/COLLECT/RULE ORDER: the overlap is resolved/expected -> no conflict.
+	return 0
 }
 
 func outputsEqual(a, b []ir.Value) bool {
@@ -615,34 +638,6 @@ func inNumericDomain(dom ir.Domain, v *apd.Decimal) bool {
 		}
 	}
 	return true
-}
-
-// --- grid enumeration ---
-
-func eachPoint(dims []dim, fn func([]ir.Value) error) error {
-	idx := make([]int, len(dims)) // no column: one point, the empty one
-	point := make([]ir.Value, len(dims))
-	for {
-		for j := range dims {
-			point[j] = dims[j].witnesses[idx[j]]
-		}
-		if err := fn(point); err != nil {
-			return err
-		}
-		k := len(dims) - 1
-		for k >= 0 {
-			idx[k]++
-			if idx[k] < len(dims[k].witnesses) {
-				break
-			}
-			idx[k] = 0
-			k--
-		}
-		if k < 0 {
-			break
-		}
-	}
-	return nil
 }
 
 // --- decimal helpers ---

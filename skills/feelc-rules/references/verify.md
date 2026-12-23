@@ -20,7 +20,7 @@ The command **exits 1** if there is at least one finding with `severity: "error"
 - **`info`**:
   - `unreachable-default`: the `default` line is never used (the rules already cover everything).
   - `not-verifiable`: table not geometrically provable (cell `Op=Prog`, i.e. comparison to
-    another column, or grid too large). Honest: **not proven**, never silently "compliant".
+    another column, grid too large, or a model with too many rows to test in reasonable time). Honest: **not proven**, never silently "compliant".
 
 ## Stopping criterion
 
