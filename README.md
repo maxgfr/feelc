@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/maxgfr/feelc?sort=semver)](https://github.com/maxgfr/feelc/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8.svg)](https://go.dev/)
-[![Playground](https://img.shields.io/badge/try-WASM%20playground-4ea1ff.svg)](https://maxgfr.github.io/feelc/playground/)
+[![Playground](https://img.shields.io/badge/try-WASM%20playground-4ea1ff.svg)](https://feelc.maxgfr.fr/playground/)
 
 > **An AI-native business-rules engine** (DMN/FEEL) **compiled to Go**: an LLM writes and explains the
 > rules, and the engine *proves* and runs them — **100% deterministic, reproducible and auditable**
@@ -12,8 +12,8 @@
 > chatting with your own model, visualize the decision graph, prove completeness & consistency, and ship
 > a single CGO-free binary or try it in your browser via WebAssembly.
 
-**▶ [Try the playground](https://maxgfr.github.io/feelc/playground/)** — the real engine, compiled to
-WebAssembly, runs entirely in your browser (no backend). Or [read the docs](https://maxgfr.github.io/feelc/).
+**▶ [Try the playground](https://feelc.maxgfr.fr/playground/)** — the real engine, compiled to
+WebAssembly, runs entirely in your browser (no backend). Or [read the docs](https://feelc.maxgfr.fr/).
 
 ## Quick start
 
@@ -101,9 +101,9 @@ gap/overlap analysis — as modeling-tool features. feelc's is built into the **
 Rough by nature — each tool has strengths feelc doesn't (Drools' Rete/CEP, Camunda's BPM suite, GoRules'
 polished visual editor). What's **unique to feelc** is the combination: text rules an AI drafts, a
 deterministic engine that *proves* them, and a decision graph you can actually read — in a single binary.
-Measured details: **[comparison & gaps](https://maxgfr.github.io/feelc/docs/comparison.html)** ·
-**[conformance](https://maxgfr.github.io/feelc/docs/conformance.html)** (DMN TCK + 6 engines) ·
-**[benchmarks](https://maxgfr.github.io/feelc/docs/benchmarks.html)** · **[embed in your app](https://maxgfr.github.io/feelc/docs/embedding.html)**.
+Measured details: **[comparison & gaps](https://feelc.maxgfr.fr/docs/comparison.html)** ·
+**[conformance](https://feelc.maxgfr.fr/docs/conformance.html)** (DMN TCK + 6 engines) ·
+**[benchmarks](https://feelc.maxgfr.fr/docs/benchmarks.html)** · **[embed in your app](https://feelc.maxgfr.fr/docs/embedding.html)**.
 
 ![feelc decision-requirements graph — modules colour-coded, cross-module dependency dashed, verification findings overlaid](docs/img/decision-graph.png)
 
@@ -132,8 +132,8 @@ feelc version                                                          # print t
 ```
 
 The CLI flags, exit codes and the full HTTP route table are in the
-[CLI reference](https://maxgfr.github.io/feelc/docs/cli.html) and
-[HTTP API reference](https://maxgfr.github.io/feelc/docs/http-api.html).
+[CLI reference](https://feelc.maxgfr.fr/docs/cli.html) and
+[HTTP API reference](https://feelc.maxgfr.fr/docs/http-api.html).
 
 ## Project mode
 
@@ -147,7 +147,7 @@ a module navigator, a project health dashboard, and a cross-module graph; adding
 per-module editor with server-side **Save** + create/delete, persisted to the mounted directory under a
 golden rule: an invalid edit is rejected and the live project is kept. See the
 **[project-mode guide](docs/project-mode.md)** (also on
-the [docs site](https://maxgfr.github.io/feelc/docs/project-mode.html)), [`sample-project/`](sample-project/),
+the [docs site](https://feelc.maxgfr.fr/docs/project-mode.html)), [`sample-project/`](sample-project/),
 and [ADR 0015](docs/adr/0015-project-mode.md). Ships as a Docker service:
 
 ```sh
@@ -313,7 +313,7 @@ formatted before stays as it is, unless accented letters had put its columns out
 
 Build & test instructions, the [architecture map](docs/architecture.md), and the append-only
 **decision-record** lifecycle are in [CONTRIBUTING](./CONTRIBUTING.md). Browse the
-[decision records](https://maxgfr.github.io/feelc/docs/adr/) to see *why* feelc is built the way it is.
+[decision records](https://feelc.maxgfr.fr/docs/adr/) to see *why* feelc is built the way it is.
 
 ## License
 

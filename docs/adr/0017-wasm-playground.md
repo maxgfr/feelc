@@ -21,7 +21,7 @@ and no SMT/Z3 (`internal/smt`), since neither is available client-side.
 
 ## Consequences
 
-- The playground at <https://maxgfr.github.io/feelc/playground/> runs the identical engine; every result
+- The playground at <https://feelc.maxgfr.fr/playground/> runs the identical engine; every result
   matches the CLI bit-for-bit (determinism preserved in the browser).
 - LLM *authoring* requires `feelc serve --ui` (a local server proxying your key), not the playground.
 - The `.wasm` is built and bundled by `.github/workflows/pages.yml` alongside the docs

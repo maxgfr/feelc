@@ -54,7 +54,7 @@ the old one's Status to `Superseded by ADR NNNN`). A deferral must be documented
 
 ## Docs & site
 
-The published site (<https://maxgfr.github.io/feelc/>) is generated from this repo by
+The published site (<https://feelc.maxgfr.fr/>) is generated from this repo by
 [`site/build.mjs`](site/build.mjs) (deployed by `.github/workflows/pages.yml`). `docs/*.md` is the single
 source of the reference pages (registered in the `DOCS` array) and `docs/adr/*.md` is auto-discovered and
 published behind the **Decision records** index. Build/preview locally:
