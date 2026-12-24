@@ -200,6 +200,10 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 	singleHit := t.HitPolicy == ir.HitFirst || t.HitPolicy == ir.HitUnique ||
 		t.HitPolicy == ir.HitAny || t.HitPolicy == ir.HitPriority
 
+	nulls := make([]nullSet, len(t.Rules))
+	for ri, r := range t.Rules {
+		nulls[ri] = nullsOf(r)
+	}
 	everCovers := make([]bool, len(t.Rules))
 	everFirst := make([]bool, len(t.Rules))
 	allCovered := true
@@ -208,7 +212,7 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 	unlisted := false
 
 	// Subsumption matrix (bitset): subset[a] has bit b set if "A ⊆ B" remains possible. Initialized
-	// all-true, we clear bit b as soon as a witness point covered by A is NOT covered by B.
+	// from what null allows, we clear bit b as soon as a witness point covered by A is NOT covered by B.
 	// Relevant for ANY / PRIORITY (overlap with identical outputs = redundant rule, not
 	// reported elsewhere). UNIQUE = already a conflict; COLLECT/RULE ORDER = intended overlaps;
 	// FIRST = already covered by dead-rule. uint64 bitset -> O(1) per covering rule and per point.
@@ -216,13 +220,13 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 		(t.HitPolicy == ir.HitAny || t.HitPolicy == ir.HitPriority)
 	var subset []uint64
 	if trackSub {
-		all := uint64(0)
-		for i := range t.Rules {
-			all |= 1 << uint(i)
-		}
 		subset = make([]uint64, len(t.Rules))
-		for i := range subset {
-			subset[i] = all
+		for a := range subset {
+			for b := range t.Rules { // no point of the grid is null: where A accepts it, B must too
+				if nulls[a].within(nulls[b]) {
+					subset[a] |= 1 << uint(b)
+				}
+			}
 		}
 	}
 
@@ -281,7 +285,7 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 		case !everCovers[ri]:
 			rep.add(Finding{Decision: d.Name, Kind: KindDeadRule, Severity: SevWarning, Rules: []int{ri + 1},
 				Message: fmt.Sprintf("rule #%d never reachable (conditions impossible to satisfy)", ri+1)})
-		case t.HitPolicy == ir.HitFirst && !everFirst[ri]:
+		case t.HitPolicy == ir.HitFirst && !everFirst[ri] && !firstForNull(cols, nulls, ri, left):
 			rep.add(Finding{Decision: d.Name, Kind: KindDeadRule, Severity: SevWarning, Rules: []int{ri + 1},
 				Message: fmt.Sprintf("rule #%d masked: an earlier rule already covers all its cases (never the first to match)", ri+1)})
 		}
@@ -309,6 +313,65 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 		rep.add(Finding{Decision: d.Name, Kind: KindUnreachableDefault, Severity: SevInfo,
 			Message: "`default` line never used: the rules already cover all cases"})
 	}
+}
+
+// nullSet tells which columns of a rule accept null. By ADR 0003 §2 null satisfies no cell but `-`.
+type nullSet []bool
+
+func nullsOf(r ir.Rule) nullSet {
+	out := make(nullSet, len(r.Conds))
+	for j, c := range r.Conds {
+		ok, err := ir.MatchCell(c, ir.Null())
+		out[j] = err == nil && ok
+	}
+	return out
+}
+
+// within reports whether other accepts null in all the columns where n does.
+func (n nullSet) within(other nullSet) bool {
+	for j, ok := range n {
+		if ok && !other[j] {
+			return false
+		}
+	}
+	return true
+}
+
+// firstForNull reports whether rule ri, which is first for no point of the grid, is first for an input that
+// holds a null. Putting null in every column where ri accepts it leaves the fewest earlier rules, those that
+// accept it there too: ri is first where none of these takes one of the values it accepts in the other
+// columns. Without the budget to look, the answer is yes: a warning that is not proven is not given.
+func firstForNull(cols []*column, nulls []nullSet, ri int, left *budget) bool {
+	var others []*column
+	size := 1
+	for j, null := range nulls[ri] {
+		if !null {
+			others = append(others, cols[j])
+			size *= len(cols[j].witnesses)
+		}
+	}
+	if len(others) == len(cols) {
+		return false
+	}
+	rules := len(nulls)
+	work := size * (64 + rules + len(others)*(1+rules/64))
+	if work > left.work {
+		return true
+	}
+	left.work -= work
+	first := false
+	eachPoint(others, rules, func(_ []ir.Value, covering []int) {
+		for _, e := range covering {
+			if e >= ri {
+				first = first || e == ri
+				return
+			}
+			if nulls[ri].within(nulls[e]) {
+				return
+			}
+		}
+	})
+	return first
 }
 
 // rulesCoverNull reports whether some explicit rule matches an all-null input — i.e. a reachable
