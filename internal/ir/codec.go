@@ -283,6 +283,13 @@ func (d *decoder) need(n int) ([]byte, bool) {
 	return s, true
 }
 
+// corrupt records what a file that was cut or altered got wrong: the VM and the verifier rely on it.
+func (d *decoder) corrupt(format string, args ...any) {
+	if d.err == nil {
+		d.err = fmt.Errorf("ir: corrupt file: "+format, args...)
+	}
+}
+
 // count reads a length (u32) and BOUNDS it by the remaining bytes: each element consumes
 // at least 1 byte, so a larger length is necessarily corrupt/malicious. Avoids any giant
 // preallocation (`make(..., n)`) from an untrusted length (adversarial review).
@@ -364,6 +371,9 @@ func (d *decoder) getDomain() Domain {
 	for i := 0; i < n && d.err == nil; i++ {
 		dom.Enum = append(dom.Enum, d.getValue())
 	}
+	if dom.Kind == DomNumeric && ((!dom.LoInf && dom.Lo.Num == nil) || (!dom.HiInf && dom.Hi.Num == nil)) {
+		d.corrupt("a domain has no bound")
+	}
 	return dom
 }
 
@@ -381,6 +391,9 @@ func (d *decoder) getDecision() Decision {
 		dec.Table = d.getTable()
 	}
 	dec.Expr = d.getProg()
+	if (dec.Kind == KindTable && dec.Table == nil) || (dec.Kind == KindLiteralExpr && dec.Expr == nil) || dec.Kind > KindLiteralExpr {
+		d.corrupt("decision %q has no logic", dec.Name)
+	}
 	return dec
 }
 
@@ -400,6 +413,9 @@ func (d *decoder) getTable() *DecisionTable {
 		r.Outputs = d.getValueSlice()
 		r.Line = int(d.getU32())
 		r.OutputSrc = d.getStrSlice()
+		if len(r.Conds) != len(t.Inputs) || len(r.Outputs) != len(t.Outputs) || len(r.Outputs) == 0 {
+			d.corrupt("a rule does not have the columns of its table")
+		}
 		t.Rules = append(t.Rules, r)
 	}
 	t.Priority = d.getValueSlice()
@@ -407,6 +423,9 @@ func (d *decoder) getTable() *DecisionTable {
 		t.Default = d.getValueSlice()
 		if t.Default == nil {
 			t.Default = []Value{} // distinguish "present empty" from "absent"
+		}
+		if len(t.Default) != len(t.Outputs) {
+			d.corrupt("the default line does not have the outputs of its table")
 		}
 	}
 	return t
@@ -432,6 +451,12 @@ func (d *decoder) getCellTest() CellTest {
 	c.Prog = d.getProg()
 	c.Src = d.getStr()
 	c.Line = int(d.getU32())
+	if c.Op == OpProg && c.Prog == nil {
+		d.corrupt("a cell has no expression")
+	}
+	if c.Op >= OpLt && c.Op <= OpInRange && (c.A.Num == nil || (c.Op == OpInRange && c.B.Num == nil)) {
+		d.corrupt("a comparison has no number")
+	}
 	return c
 }
 
@@ -449,6 +474,16 @@ func (d *decoder) getProg() *ExprProgram {
 	p.Consts = d.getValueSlice()
 	p.Vars = d.getStrSlice()
 	p.MaxStack = int(d.getU32())
+	for pc, in := range p.Code { // the VM follows these without a check; the compiler only jumps ahead
+		arg := int64(in.Arg)
+		if (in.Op == OpPushConst && arg >= int64(len(p.Consts))) || (in.Op == OpLoadVar && arg >= int64(len(p.Vars))) ||
+			((in.Op == OpJmp || in.Op == OpJmpFalse) && (arg <= int64(pc) || arg > int64(len(p.Code)))) {
+			d.corrupt("instruction %d of an expression leads nowhere", pc)
+		}
+	}
+	if p.MaxStack < 0 || p.MaxStack > len(p.Code) {
+		d.corrupt("an expression needs %d values for %d instructions", p.MaxStack, len(p.Code))
+	}
 	return p
 }
 
@@ -462,14 +497,11 @@ func (d *decoder) getValue() Value {
 	v := Value{Tag: Tag(d.getU8())}
 	switch v.Tag {
 	case TagNumber, TagDate, TagDuration:
-		txt := d.getBytes()
-		if len(txt) > 0 {
-			num, err := decimal.Parse(string(txt))
-			if err != nil && d.err == nil {
-				d.err = fmt.Errorf("ir: invalid decimal at decoding: %w", err)
-			}
-			v.Num = num
+		num, err := decimal.Parse(string(d.getBytes()))
+		if err != nil {
+			d.corrupt("%w", err)
 		}
+		v.Num = num
 	case TagString:
 		v.Str = d.getStr()
 	case TagBool:

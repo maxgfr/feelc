@@ -5,10 +5,14 @@ import (
 	"encoding/binary"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maxgfr/feelc/internal/compiler"
+	"github.com/maxgfr/feelc/internal/decimal"
 	"github.com/maxgfr/feelc/internal/dsl"
 	"github.com/maxgfr/feelc/internal/ir"
+	"github.com/maxgfr/feelc/internal/verify"
+	"github.com/maxgfr/feelc/internal/vm"
 )
 
 func be32(x uint32) []byte {
@@ -192,5 +196,67 @@ func TestDecodeRejectsBadMagic(t *testing.T) {
 	}
 	if _, err := ir.Decode(nil); err == nil {
 		t.Fatal("Decode(nil) should have failed")
+	}
+}
+
+// A file cut or altered on its way made the VM index past its tables, follow a nil or jump back for ever.
+// Every altered byte must give an error or a model that evaluates to its end.
+func TestDecodeRefusesAlteredFiles(t *testing.T) {
+	m, err := dsl.Parse(`model "m" {}
+input a : number in [0..9]
+input b : string
+decision e : number = if a > 3 then a * 2 else round(a / 3, 2)
+decision d : string {
+  needs: e, b
+  hit: priority
+  priority: "x", "y"
+  > 3 | "k", "l" => "x"
+  ? < a | not("z") => "y"
+  [1..5) | - => "y"
+  default => "n"
+}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, err := compiler.Compile(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := ir.Encode(cm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs := map[string]ir.Value{"a": ir.Num(decimal.FromInt(2)), "b": ir.Str("k")}
+	check := func(i int, v byte) {
+		altered := append([]byte(nil), file...)
+		altered[i] = v
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("byte %d set to %d: %v", i, v, r)
+			}
+		}()
+		got, err := ir.Decode(altered)
+		if err != nil {
+			return
+		}
+		done := make(chan any, 1)
+		go func() {
+			defer func() { done <- recover() }()
+			_, _ = vm.Eval(got, "d", inputs)
+			verify.Verify(got)
+		}()
+		select {
+		case r := <-done:
+			if r != nil {
+				panic(r)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("byte %d set to %d: no end", i, v)
+		}
+	}
+	for i := range file {
+		for _, v := range []byte{0, 1, 2, 7, 255} {
+			check(i, v)
+		}
 	}
 }
