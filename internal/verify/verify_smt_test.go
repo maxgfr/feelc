@@ -137,3 +137,23 @@ func assertZ3Missing(t *testing.T, rep *verify.Report) {
 		t.Fatalf("z3 absent: expected honest 'z3 not found' degradation, got %+v", rep.Findings)
 	}
 }
+
+// What the `default` line catches is a warning, as for a table without expressions: it blocked the model.
+func TestSMTGapCaughtByDefaultIsAWarning(t *testing.T) {
+	rep := verify.Verify(compile(t, `model "m" {}
+input x : number in [0..100]
+input other : number in [0..100]
+decision d : string {
+  needs: x
+  hit: first
+  ? < other => "lo"
+  default => "hi"
+}`))
+	if !z3Present() {
+		assertZ3Missing(t, rep)
+		return
+	}
+	if g := has(rep, verify.KindGap); g == nil || g.Severity != verify.SevWarning {
+		t.Fatalf("expected a gap as a warning, got %+v", rep.Findings)
+	}
+}

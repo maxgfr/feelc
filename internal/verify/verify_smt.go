@@ -34,10 +34,10 @@ func proveSMT(cm *ir.CompiledModel, d *ir.Decision, rep *Report) bool {
 		return true
 	}
 	if cok {
-		runQuery(z3, cq, rep, d.Name, queryCompleteness)
+		runQuery(z3, cq, rep, d, queryCompleteness)
 	}
 	if xok {
-		runQuery(z3, xq, rep, d.Name, queryConflict)
+		runQuery(z3, xq, rep, d, queryConflict)
 	}
 	return true
 }
@@ -51,7 +51,8 @@ const (
 
 // runQuery runs a single SMT script through z3 and turns the verdict into a Finding. The encoding
 // is built so that `sat` is the defect (a gap, resp. a conflict) and `unsat` is the proof.
-func runQuery(z3, query string, rep *Report, dName string, kind queryKind) {
+func runQuery(z3, query string, rep *Report, d *ir.Decision, kind queryKind) {
+	dName := d.Name
 	out, runErr := runZ3(z3, query)
 	switch {
 	case runErr != nil:
@@ -66,7 +67,10 @@ func runQuery(z3, query string, rep *Report, dName string, kind queryKind) {
 				Message: "table with Op=Prog cells: consistency PROVEN by SMT (no conflict) — residual cleared"})
 		}
 	case strings.HasPrefix(out, "sat"):
-		if kind == queryCompleteness {
+		if kind == queryCompleteness && d.Table.Default != nil {
+			rep.add(Finding{Decision: dName, Kind: KindGap, Severity: SevWarning,
+				Message: "case not covered by an explicit rule, found by SMT (Op=Prog; caught by the `default` line)"})
+		} else if kind == queryCompleteness {
 			rep.add(Finding{Decision: dName, Kind: KindGap, Severity: SevError,
 				Message: "completeness gap PROVEN by SMT (Op=Prog): there exists an input covered by no rule"})
 		} else {
