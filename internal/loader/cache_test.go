@@ -1,6 +1,10 @@
 package loader
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 const cacheSrc = "model \"c\" {}\ninput x : number\ndecision d : number = x\n"
 
@@ -44,5 +48,33 @@ func TestCacheEvictionBounded(t *testing.T) {
 	}
 	if len(c.items) > 2 {
 		t.Errorf("cache exceeded its bound: %d entries", len(c.items))
+	}
+}
+
+// 256 versions of a large model are gigabytes: the cache is bounded by the text it compiled too. The last
+// source stays, however large.
+func TestCacheBoundedBySourceSize(t *testing.T) {
+	c := NewCache(0)
+	pad := strings.Repeat("# "+strings.Repeat("x", 98)+"\n", maxCachedSource/100/3)
+	for i := range 5 {
+		src := []byte(fmt.Sprintf("model \"m%d\" {}\ndecision d : number = %d\n", i, i) + pad)
+		if _, _, _, err := c.Compile(src); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.items) > 3 || len(c.items) != len(c.order) {
+			t.Fatalf("%d entries of a third of the bound each", len(c.items))
+		}
+		c.Compile(src)
+	}
+	if hits, _ := c.Stats(); hits != 5 {
+		t.Errorf("%d hits, want 5", hits)
+	}
+	large := []byte(cacheSrc + pad + pad + pad + pad)
+	c.Compile(large)
+	if c.Compile(large); len(c.items) != 1 {
+		t.Errorf("%d entries with a source over the bound, want it alone", len(c.items))
+	}
+	if hits, _ := c.Stats(); hits != 6 {
+		t.Errorf("%d hits, want 6", hits)
 	}
 }

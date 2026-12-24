@@ -19,6 +19,7 @@ type Cache struct {
 	max   int
 	items map[string]*cacheEntry
 	order []string
+	size  int // of the sources, together
 	hits  uint64
 	calls uint64
 }
@@ -28,7 +29,12 @@ type cacheEntry struct {
 	hash string
 	rep  *verify.Report
 	err  error
+	size int
 }
+
+// maxCachedSource bounds the sources behind the cached models, in bytes. A model takes about 30 times its
+// source, so 256 versions of a table under edit would otherwise add up to gigabytes.
+const maxCachedSource = 4 << 20
 
 // NewCache returns a compile cache holding up to max entries (default 256).
 func NewCache(max int) *Cache {
@@ -62,13 +68,15 @@ func (c *Cache) Compile(src []byte) (*ir.CompiledModel, string, *verify.Report, 
 
 	c.mu.Lock()
 	if _, ok := c.items[key]; !ok {
-		if len(c.order) >= c.max {
+		for len(c.order) > 0 && (len(c.order) >= c.max || c.size+len(src) > maxCachedSource) {
 			oldest := c.order[0]
 			c.order = c.order[1:]
+			c.size -= c.items[oldest].size
 			delete(c.items, oldest)
 		}
-		c.items[key] = &cacheEntry{cm: cm, hash: hash, rep: rep, err: err}
+		c.items[key] = &cacheEntry{cm: cm, hash: hash, rep: rep, err: err, size: len(src)}
 		c.order = append(c.order, key)
+		c.size += len(src)
 	}
 	c.mu.Unlock()
 	return cm, hash, rep, err
