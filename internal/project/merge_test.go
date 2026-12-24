@@ -1,6 +1,7 @@
 package project
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/maxgfr/feelc/internal/engine"
@@ -112,4 +113,15 @@ func hexHash(h [32]byte) string {
 		out[i*2+1] = hexdigits[b&0x0f]
 	}
 	return string(out)
+}
+
+// `a` + `_x` and `a_` + `x` are both a___x in the merged model: one silently took the place of the other.
+func TestMergeRefusesNamesThatCollide(t *testing.T) {
+	_, err := Compile("p", []SourceModule{
+		{Name: "a", Source: "model \"a\" {}\ndecision _x : number = 1\n"},
+		{Name: "a_", Source: "model \"b\" {}\ninput x : number\ndecision y : number = x\n"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "a___x") {
+		t.Errorf("err = %v, want one that names a___x", err)
+	}
 }

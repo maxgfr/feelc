@@ -102,8 +102,8 @@ func splitRef(ref string) (module, decision string, err error) {
 	return module, decision, nil
 }
 
-// merge namespaces every module under `module__` and concatenates them into one CompiledModel. Because
-// names become unique per module, the merged maps never collide; modules are visited in the caller's
+// merge namespaces every module under `module__` and concatenates them into one CompiledModel. Two
+// names that become one are refused; modules are visited in the caller's
 // (name-sorted) order, so the canonical hash is deterministic regardless of manifest ordering. Inputs
 // bound by a `uses` alias are omitted (they are satisfied by an upstream decision, not an external input).
 func merge(projectName string, mods []*Module, plan *linkPlan) (*ir.CompiledModel, error) {
@@ -114,9 +114,31 @@ func merge(projectName string, mods []*Module, plan *linkPlan) (*ir.CompiledMode
 		InputMeta: map[string]ir.Meta{},
 		Units:     map[string]string{},
 	}
+	owner := map[string]string{} // `a` + `_x` and `a_` + `x` give the same qualified name
+	claim := func(module, local string) error {
+		q := qualified(module, local)
+		if other, taken := owner[q]; taken && other != module {
+			return fmt.Errorf("modules %q and %q both have a name that becomes %q in the project: rename one of them", other, module, q)
+		}
+		owner[q] = module
+		return nil
+	}
 	for _, m := range mods {
 		res := plan.resolver[m.Name]
 		bound := plan.bound[m.Name]
+		for _, name := range sortedKeys(m.Model.Inputs) {
+			if bound[name] {
+				continue
+			}
+			if err := claim(m.Name, name); err != nil {
+				return nil, err
+			}
+		}
+		for i := range m.Model.Decisions {
+			if err := claim(m.Name, m.Model.Decisions[i].Name); err != nil {
+				return nil, err
+			}
+		}
 		for name, typ := range m.Model.Inputs {
 			if bound[name] {
 				continue
