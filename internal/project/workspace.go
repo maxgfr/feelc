@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -236,10 +237,24 @@ func (w *Workspace) DeleteModuleIfMatch(name, ifMatch string) (*Project, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Remove(filepath.Join(w.dir, m.Path)); err != nil && !os.IsNotExist(err) {
-		return nil, errors.Join(err, undo())
+	if !w.fileIsShared(m) {
+		if err := os.Remove(filepath.Join(w.dir, m.Path)); err != nil && !os.IsNotExist(err) {
+			return nil, errors.Join(err, undo())
+		}
 	}
 	return w.reloadLocked()
+}
+
+// fileIsShared reports whether another module of the manifest is the same file (with other bindings, say).
+func (w *Workspace) fileIsShared(m *Module) bool {
+	file, err := os.Stat(filepath.Join(w.dir, m.Path))
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(w.cur.Modules, func(o *Module) bool {
+		other, err := os.Stat(filepath.Join(w.dir, o.Path))
+		return o.Name != m.Name && err == nil && os.SameFile(file, other)
+	})
 }
 
 // Watch hot-reloads the project on any .rules / manifest change in the project directory (fsnotify +

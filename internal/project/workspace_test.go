@@ -174,3 +174,27 @@ func TestWorkspaceWatch(t *testing.T) {
 		t.Fatal("watcher did not fire within 5s")
 	}
 }
+
+// Two entries of the manifest can share one file, with other bindings: deleting one of them leaves the file.
+func TestWorkspaceDeleteKeepsAFileAnotherModuleUses(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ManifestName, `{"modules":[{"name":"a","path":"shared.rules"},{"name":"b","path":"./shared.rules"}]}`)
+	writeFile(t, dir, "shared.rules", "model \"s\" {}\ninput x : number\ndecision y : number = x\n")
+	ws, err := OpenWorkspace(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ws.DeleteModule("a")
+	if err != nil {
+		t.Fatalf("DeleteModule: %v", err)
+	}
+	if _, ok := p.Module("b"); !ok || len(p.Modules) != 1 {
+		t.Errorf("modules after the delete: %v", p.Modules)
+	}
+	if _, err := ws.DeleteModule("b"); err == nil {
+		t.Error("the last module was deleted")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "shared.rules")); err != nil {
+		t.Errorf("the file of b is gone: %v", err)
+	}
+}
