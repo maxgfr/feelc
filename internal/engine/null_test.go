@@ -90,3 +90,14 @@ decision r : number = a + b`
 		t.Errorf("error = %q, expected mention of unknown/missing input", err.Error())
 	}
 }
+
+// A comparison on null in an expression is false (ADR 0003), whichever side the null is on.
+func TestNullComparisonIsFalseOnBothSides(t *testing.T) {
+	for _, expr := range []string{"x < 1", "1 > x", "1 <= x", "x < y", "y >= x"} {
+		src := "model \"m\" {}\ninput x : number\ninput y : number\ndecision d : boolean = " + expr
+		got, err := engine.Run(src, "d", map[string]any{"x": nil, "y": 2})
+		if err != nil || got != false {
+			t.Errorf("%s with x null = %v, %v, want false", expr, got, err)
+		}
+	}
+}

@@ -35,7 +35,7 @@ func comparableNum(t Tag) bool {
 
 // NumCompare: numeric comparison. null satisfies no comparison (three-valued, ADR 0003).
 func NumCompare(op Op, v, a Value) (bool, error) {
-	if v.Tag == TagNull || v.Tag == TagNA {
+	if v.Tag == TagNull || v.Tag == TagNA || a.Tag == TagNull || a.Tag == TagNA {
 		return false, nil
 	}
 	if !comparableNum(v.Tag) || v.Tag != a.Tag {
