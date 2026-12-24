@@ -6,6 +6,11 @@
 [![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8.svg)](https://go.dev/)
 [![Playground](https://img.shields.io/badge/try-WASM%20playground-4ea1ff.svg)](https://feelc.maxgfr.fr/playground/)
 
+Write business rules (prices, eligibility, discounts) as short readable tables. feelc proves that no case is missing or
+contradictory, then runs them and shows which rule gave each answer.
+
+[![Demo: delivery prices written as rules, the forgotten 5 kg case found and fixed, then a parcel priced with the rule behind the answer](docs/img/demo.webp)](https://feelc.maxgfr.fr/playground/)
+
 > **An AI-native business-rules engine** (DMN/FEEL) **compiled to Go**: an LLM writes and explains the
 > rules, and the engine *proves* and runs them — **100% deterministic, reproducible and auditable**
 > (no LLM in the core). In the spirit of IBM ODM/ILOG, reimagined for the age of LLMs: author by
