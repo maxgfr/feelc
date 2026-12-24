@@ -5,7 +5,7 @@
 
 let PROJECT = null;
 let CURRENT_MODULE = null; // the one selected in the rail
-let OPEN = null; // {name, etag}: the one whose text is in the editor, null until it is loaded
+let OPEN = null; // {name, etag, text}: the one in the editor and its text on disk, null until it is loaded
 let SAVING = false;
 
 // editedModule tells app.js whose text is in the editor ("" when there is no project).
@@ -128,6 +128,13 @@ async function refreshProject() {
 // text of a module that is no longer the selected one is dropped.
 async function selectModule(name) {
   if (SAVING) { toast("A module is being saved: select another one when it is done.", "err"); return; }
+  if (OPEN && $("source").value !== OPEN.text) {
+    const v = await modalDialog({
+      body: `<p>The changes to <b>${escapeHtml(OPEN.name)}</b> are not saved. Drop them?</p>`,
+      confirmLabel: "Drop the changes", danger: true,
+    });
+    if (v !== "ok") return;
+  }
   const current = latest("module");
   CURRENT_MODULE = name;
   OPEN = null;
@@ -148,8 +155,8 @@ async function selectModule(name) {
     if (current()) banner("err", `module "${name}" could not be loaded (${failure}): select it again`);
     return;
   }
-  OPEN = { name, etag };
   $("source").value = text;
+  OPEN = { name, etag, text: $("source").value }; // read back: a textarea has its own line ends
   updateEditor();
   // refreshAll (shared.js) re-verifies, re-graphs and rebuilds the reactive simulator for this module.
   if (typeof refreshAll === "function") refreshAll();
@@ -181,10 +188,11 @@ async function saveModule() {
   if (!open || SAVING) return;
   SAVING = true;
   updateEditor();
+  const text = $("source").value;
   let ok, status, data;
   try {
     ({ ok, status, data } = await api(`/v1/modules/${encodeURIComponent(open.name)}/source`, {
-      method: "PUT", headers: { "Content-Type": "text/plain", "If-Match": open.etag }, body: $("source").value,
+      method: "PUT", headers: { "Content-Type": "text/plain", "If-Match": open.etag }, body: text,
     }));
   } catch (e) {
     data = { error: e.message };
@@ -205,6 +213,7 @@ async function saveModule() {
     banner("err", msg);
     return;
   }
+  open.text = text;
   open.etag = `"${data.modules.find((m) => m.name === open.name).etag}"`;
   banner(data.status === "blocked" ? "err" : "ok", `saved · project ${data.status} · ${data.blockers} blocker(s)`);
   await refreshProject();

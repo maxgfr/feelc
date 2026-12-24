@@ -109,6 +109,35 @@ test("a draft asked for one module is not put in another one", async () => {
   }
 });
 
+test("edits that are not saved are dropped only when told so", async () => {
+  const page = await openProject();
+  const answer = (v) => page.run(`ASKED = 0; modalDialog = async () => { ASKED++; return "${v}"; }; 0`);
+  await page.select("a");
+  await page.call(source("a")).answer("text of a", { etag: '"a1"' });
+  page.$("source").value = "my edit";
+  answer("cancel");
+  await page.select("b");
+  assert.equal(page.$("source").value, "my edit");
+  assert.equal(page.run("editedModule()"), "a");
+  assert.equal(page.calls.length, 0);
+
+  // Once saved, there is nothing to ask.
+  await page.save();
+  await page.call(source("a"), "PUT").answer({ ...project("a2"), status: "ok", blockers: 0 });
+  await page.call("/v1/project").answer(project("a2"));
+  await page.call("/v1/project/health").answer({ status: "ok", blockers: 0 });
+  answer("cancel");
+  await page.select("b");
+  await page.call(source("b")).answer("text of b", { etag: '"b1"' });
+  assert.equal(page.run("ASKED"), 0);
+
+  page.$("source").value = "another edit";
+  answer("ok");
+  await page.select("a");
+  await page.call(source("a")).answer("my edit", { etag: '"a2"' });
+  assert.equal(page.$("source").value, "my edit");
+});
+
 test("a module is deleted only as it was listed", async () => {
   const page = await openProject();
   page.run('modalDialog = async () => "ok"; void deleteModule("b")');
