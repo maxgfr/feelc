@@ -64,3 +64,11 @@ func TestRepeatedColumn(t *testing.T) {
 		}
 	}
 }
+
+// The value that stands for "any other string" was a string that a rule can name.
+func TestOtherStringIsNoneOfTheRules(t *testing.T) {
+	rep := verify.Verify(compile(t, "model \"m\" {}\ninput s : string\ndecision d : number {\nneeds: s\nhit: first\n\"\x00__autre__\" => 1\n}"))
+	if has(rep, verify.KindGap) == nil {
+		t.Errorf("gap expected, findings: %+v", rep.Findings)
+	}
+}

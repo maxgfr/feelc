@@ -116,6 +116,7 @@ func Verify(cm *ir.CompiledModel) *Report {
 type dim struct {
 	col       string
 	witnesses []ir.Value
+	other     string // the witness that stands for every string the rules do not name
 }
 
 // smtProve is the EXTENSION POINT for an SMT backend (z3), enabled by the build tag `smt`
@@ -600,7 +601,11 @@ func buildDim(col string, rules []ir.Rule, idx int, dom ir.Domain) (dim, error) 
 		}
 		return dim{col: col, witnesses: both}, nil
 	case hasStr:
-		return dim{col: col, witnesses: discreteWitnesses(strVals, dom)}, nil
+		other := "\x00"
+		for strVals[other] {
+			other += "\x00"
+		}
+		return dim{col: col, witnesses: discreteWitnesses(strVals, dom, other), other: other}, nil
 	default:
 		return dim{col: col, witnesses: []ir.Value{ir.Null()}}, nil // free column (always Any)
 	}
@@ -669,7 +674,7 @@ func numericWitnesses(cuts []*apd.Decimal, dom ir.Domain) ([]ir.Value, error) {
 	return out, nil
 }
 
-func discreteWitnesses(strVals map[string]bool, dom ir.Domain) []ir.Value {
+func discreteWitnesses(strVals map[string]bool, dom ir.Domain, other string) []ir.Value {
 	var out []ir.Value
 	if dom.Kind == ir.DomEnum {
 		for _, v := range dom.Enum {
@@ -689,8 +694,7 @@ func discreteWitnesses(strVals map[string]bool, dom ir.Domain) []ir.Value {
 	for _, k := range keys {
 		out = append(out, ir.Str(k))
 	}
-	out = append(out, ir.Str("\x00__autre__")) // sentinel "any other value"
-	return out
+	return append(out, ir.Str(other))
 }
 
 // InDomain reports whether v is one of the values of dom.
@@ -747,6 +751,9 @@ func witnessMap(dims []dim, point []ir.Value) map[string]string {
 	m := make(map[string]string, len(dims))
 	for j, dm := range dims {
 		m[dm.col] = valueStr(point[j])
+		if dm.other != "" && point[j].Str == dm.other {
+			m[dm.col] = "<any other value>"
+		}
 	}
 	return m
 }
@@ -758,9 +765,6 @@ func valueStr(v ir.Value) string {
 		r.Reduce(v.Num)
 		return r.Text('f')
 	case ir.TagString:
-		if v.Str == "\x00__autre__" {
-			return "<any other value>"
-		}
 		return fmt.Sprintf("%q", v.Str)
 	case ir.TagBool:
 		if v.Bool {
