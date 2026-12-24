@@ -156,7 +156,7 @@ async function selectModule(name) {
 }
 
 function updateEditor() {
-  $("source").readOnly = !OPEN;
+  $("source").readOnly = !OPEN || SAVING; // what is typed during a save is not in the file
   const btn = $("save-module-btn");
   if (!btn) return;
   btn.disabled = !OPEN || SAVING;

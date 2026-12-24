@@ -83,6 +83,16 @@ test("another module is not opened while one is being saved", async () => {
   assert.equal(page.$("source").value, "text of a");
 });
 
+test("nothing can be typed while a module is being saved: it would not be in the file", async () => {
+  const page = await openProject();
+  await page.select("a");
+  await page.call(source("a")).answer("text of a", { etag: '"a1"' });
+  await page.save();
+  assert.equal(page.$("source").readOnly, true);
+  await page.call(source("a"), "PUT").answer({ error: "no" }, { status: 500 });
+  assert.equal(page.$("source").readOnly, false);
+});
+
 test("a draft asked for one module is not put in another one", async () => {
   for (const [ask, path] of [["sendChat({ preventDefault() {} })", "/v1/project/chat"], ["ingest()", "/v1/ingest"]]) {
     const page = await openProject();
