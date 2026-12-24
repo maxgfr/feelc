@@ -205,6 +205,9 @@ func arith(op ir.Opcode, a, b ir.Value) (ir.Value, error) {
 // floor/ceiling on a date, …) is a loud error — never a silent nonsense result.
 var errTemporalOverflow = errors.New("date/duration arithmetic overflow")
 
+// maxDateDays keeps the seconds of a date within 64 bits: they are what writes it as a calendar date.
+const maxDateDays = 1 << 46
+
 func temporalArith(op ir.Opcode, a, b ir.Value) (ir.Value, error) {
 	da, err := dayCount(a)
 	if err != nil {
@@ -216,7 +219,7 @@ func temporalArith(op ir.Opcode, a, b ir.Value) (ir.Value, error) {
 	}
 	ta, tb := a.Tag, b.Tag
 	mk := func(days int64, ok bool, dur bool) (ir.Value, error) {
-		if !ok {
+		if !ok || !dur && (days > maxDateDays || days < -maxDateDays) {
 			return ir.Value{}, errTemporalOverflow
 		}
 		if dur {

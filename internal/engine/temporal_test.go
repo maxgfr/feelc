@@ -143,3 +143,14 @@ decision d : number = date(1)`)
 		t.Fatal("a BKM named `date` must be rejected (reserved built-in)")
 	}
 }
+
+// A date whose seconds do not fit in 64 bits was printed as another date.
+func TestTemporalDateOutOfRangeIsLoud(t *testing.T) {
+	cm := temporalModel(t)
+	for _, notice := range []string{"P9223372036854775807D", "P200000000000000D", "-P200000000000000D"} {
+		in := map[string]any{"start_date": "2024-01-01", "end_date": "1970-01-01", "notice": notice}
+		if out, err := engine.Eval(cm, "return_date", in); err == nil {
+			t.Errorf("1970-01-01 + %s = %v, want an error", notice, out)
+		}
+	}
+}
