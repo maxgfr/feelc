@@ -292,6 +292,10 @@ func typeName(t ir.Type) string {
 		return "boolean"
 	case ir.TypeContext:
 		return "context"
+	case ir.TypeDate:
+		return "date"
+	case ir.TypeDuration:
+		return "duration"
 	}
 	return ""
 }

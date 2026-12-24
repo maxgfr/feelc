@@ -154,3 +154,14 @@ func nameByID(g *graph.Graph, id string) string {
 	}
 	return id
 }
+
+// The type of a date or duration input was missing from the graph.
+func TestTemporalTypesAreNamed(t *testing.T) {
+	g := build(t, "model \"t\" {}\ninput due : date\ninput delay : duration\ndecision late : date = due + delay")
+	want := map[string]string{"due": "date", "delay": "duration"}
+	for _, n := range g.Nodes {
+		if n.Type != want[n.Name] {
+			t.Errorf("type of %s is %q, want %q", n.Name, n.Type, want[n.Name])
+		}
+	}
+}
