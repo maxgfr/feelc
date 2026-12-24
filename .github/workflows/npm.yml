@@ -114,12 +114,15 @@ jobs:
       - run: npm ci
       - name: Resolve target version
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          V="${{ inputs.version }}"
+          V="$INPUT_VERSION"
           [ -z "$V" ] && V="$(git describe --tags --abbrev=0 | sed 's/^v//')"
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "Publishing feelc@$V"
       - name: Publish to npm
-        run: bash scripts/release-publish.sh "${{ steps.ver.outputs.version }}"
+        run: bash scripts/release-publish.sh "$RELEASE_VERSION"
         env:
+          RELEASE_VERSION: ${{ steps.ver.outputs.version }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }} # automation token (bypasses 2FA); empty -> OIDC
