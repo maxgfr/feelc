@@ -114,3 +114,20 @@ input n : number
 		})
 	}
 }
+
+// The built-in ran in place of a BKM of the same name, without a word.
+func TestBKMNamedLikeABuiltinIsRefused(t *testing.T) {
+	for _, src := range []string{
+		"bkm abs(x:number):number = x + 100\ndecision d : number = abs(-1)",
+		"bkm trunc(x:number):number = x + 100\ndecision d : number = trunc(1)",
+		"bkm modulo(x:number, y:number):number = x\ndecision d : number = modulo(5, 3)",
+		"bkm power(x:number, y:number):number = x\ndecision d : number = power(5, 3)",
+		"bkm starts_with(x:string, y:string):boolean = x = y\ndecision d : boolean = starts_with(\"ab\", \"a\")",
+		"bkm ends_with(x:string, y:string):boolean = x = y\ndecision d : boolean = ends_with(\"ab\", \"b\")",
+		"bkm contains(x:string, y:string):boolean = x = y\ndecision d : boolean = contains(\"ab\", \"b\")",
+	} {
+		if got, err := engine.Run("model \"m\" {}\n"+src, "d", nil); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("%s: got %v, %v, want an error", src, got, err)
+		}
+	}
+}

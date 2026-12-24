@@ -66,7 +66,7 @@ func Compile(m *model.Model) (*ir.CompiledModel, error) {
 	for _, b := range m.BKMs {
 		if reservedBuiltin[b.Name] {
 			return nil, diag.Newf(diag.CodeUnsupported, b.Line, "BKM %q uses a reserved built-in name", b.Name).
-				WithSuggestion("rename the BKM (reserved: date, duration, floor, ceiling, round, not)")
+				WithSuggestion("rename the BKM (reserved: " + strings.Join(sortedKeys(reservedBuiltin), ", ") + ")")
 		}
 		decl[b.Name] = b
 	}
@@ -869,10 +869,10 @@ func parseDomain(s string) (ir.Domain, error) {
 	return ir.Domain{}, unknown
 }
 
-// reservedBuiltin lists function names the lowerer handles specially (single-arg built-ins and the
-// date/duration literal constructors); a BKM may not shadow them.
+// reservedBuiltin lists the function names that emitCall handles itself; a BKM may not shadow them.
 var reservedBuiltin = map[string]bool{
 	"floor": true, "ceiling": true, "round": true, "not": true, "date": true, "duration": true,
+	"abs": true, "trunc": true, "modulo": true, "power": true, "starts_with": true, "ends_with": true, "contains": true,
 }
 
 func irType(t model.Type) ir.Type {
