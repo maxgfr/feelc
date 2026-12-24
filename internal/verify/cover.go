@@ -19,7 +19,9 @@ type column struct {
 	rules     []uint64 // the set of rules of each witness, one after the other
 }
 
-func newColumn(witnesses []ir.Value, rules []ir.Rule, idx int) (*column, error) {
+// newColumn reads the cells at idx, more than one when the input is written in several columns: all of them
+// have to accept its value.
+func newColumn(witnesses []ir.Value, rules []ir.Rule, idx ...int) (*column, error) {
 	c := &column{witnesses: witnesses, order: make([]int, len(witnesses)), words: (len(rules) + 63) / 64}
 	c.rules = make([]uint64, c.words*len(witnesses))
 	for i := range c.order {
@@ -28,14 +30,18 @@ func newColumn(witnesses []ir.Value, rules []ir.Rule, idx int) (*column, error) 
 	sort.SliceStable(c.order, func(i, j int) bool { return compare(c.at(i), c.at(j)) < 0 })
 	steps := make([]int, len(witnesses)+1)
 	for r := range rules {
-		clear(steps)
-		if err := c.accept(rules[r].Conds[idx], steps); err != nil {
-			return nil, err
-		}
-		n := 0
-		for i, w := range c.order {
-			if n += steps[i]; n > 0 {
-				c.rules[w*c.words+r/64] |= 1 << (r % 64)
+		for i, col := range idx {
+			clear(steps)
+			if err := c.accept(rules[r].Conds[col], steps); err != nil {
+				return nil, err
+			}
+			n, bit := 0, uint64(1)<<(r%64)
+			for k, w := range c.order {
+				if n += steps[k]; n > 0 && i == 0 {
+					c.rules[w*c.words+r/64] |= bit
+				} else if n == 0 {
+					c.rules[w*c.words+r/64] &^= bit
+				}
 			}
 		}
 	}

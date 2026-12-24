@@ -149,10 +149,24 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 		}
 	}
 
-	dims := make([]dim, len(t.Inputs))
-	size := 1
+	at := map[string][]int{} // the columns of each input: one that is written twice holds one value
+	var names []string
 	for j, col := range t.Inputs {
-		dm, err := buildDim(col, t.Rules, j, cm.Domains[col])
+		if at[col] == nil {
+			names = append(names, col)
+		}
+		at[col] = append(at[col], j)
+	}
+	dims := make([]dim, len(names))
+	size := 1
+	for j, col := range names {
+		cells := make([]ir.Rule, 0, len(t.Rules)*len(at[col]))
+		for _, r := range t.Rules {
+			for _, k := range at[col] {
+				cells = append(cells, ir.Rule{Conds: r.Conds[k : k+1]})
+			}
+		}
+		dm, err := buildDim(col, cells, 0, cm.Domains[col])
 		if err != nil {
 			rep.add(Finding{Decision: d.Name, Kind: KindNotVerifiable, Severity: SevWarning,
 				Message: fmt.Sprintf("the bounds of column %q are too far apart to be tested — not proven: %v", col, err)})
@@ -173,9 +187,11 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 	}
 
 	work := size * (64 + len(t.Rules) + len(dims)*(1+len(t.Rules)/64))
-	for j, dm := range dims {
+	for _, dm := range dims {
 		for _, r := range t.Rules {
-			work += len(dm.witnesses) * negatedLists(r.Conds[j])
+			for _, k := range at[dm.col] {
+				work += len(dm.witnesses) * negatedLists(r.Conds[k])
+			}
 		}
 	}
 	if work > left.work {
@@ -186,7 +202,7 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 	left.work -= work
 	cols := make([]*column, len(dims))
 	for j, dm := range dims {
-		c, err := newColumn(dm.witnesses, t.Rules, j)
+		c, err := newColumn(dm.witnesses, t.Rules, at[dm.col]...)
 		if err != nil {
 			rep.add(Finding{Decision: d.Name, Kind: KindNotVerifiable, Severity: SevWarning,
 				Message: "analysis impossible (type inconsistency in a cell): " + err.Error()})
@@ -202,7 +218,7 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 
 	nulls := make([]nullSet, len(t.Rules))
 	for ri, r := range t.Rules {
-		nulls[ri] = nullsOf(r)
+		nulls[ri] = nullsOf(r, dims, at)
 	}
 	everCovers := make([]bool, len(t.Rules))
 	everFirst := make([]bool, len(t.Rules))
@@ -318,11 +334,14 @@ func verifyTable(cm *ir.CompiledModel, d *ir.Decision, rep *Report, left *budget
 // nullSet tells which columns of a rule accept null. By ADR 0003 §2 null satisfies no cell but `-`.
 type nullSet []bool
 
-func nullsOf(r ir.Rule) nullSet {
-	out := make(nullSet, len(r.Conds))
-	for j, c := range r.Conds {
-		ok, err := ir.MatchCell(c, ir.Null())
-		out[j] = err == nil && ok
+func nullsOf(r ir.Rule, dims []dim, at map[string][]int) nullSet {
+	out := make(nullSet, len(dims))
+	for j, dm := range dims {
+		out[j] = true
+		for _, k := range at[dm.col] {
+			ok, err := ir.MatchCell(r.Conds[k], ir.Null())
+			out[j] = out[j] && err == nil && ok
+		}
 	}
 	return out
 }

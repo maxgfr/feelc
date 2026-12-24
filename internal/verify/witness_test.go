@@ -50,3 +50,17 @@ func TestBooleanEnumDomain(t *testing.T) {
 		t.Errorf("false findings: %+v", rep.Findings)
 	}
 }
+
+// A column written twice holds one value, not two.
+func TestRepeatedColumn(t *testing.T) {
+	src := "model \"m\" {}\ninput n : number\ninput b : boolean\ndecision d : number {\nneeds: n, b, n\nhit: unique\n>= 0 | - | < 10 => 1\n< 0 | - | - => 2\n- | true | >= 10 => 3\n}"
+	rep := verify.Verify(compile(t, src))
+	if len(rep.Findings) != 2 {
+		t.Fatalf("want the two gaps n=10 and n=11 with b=false, got %+v", rep.Findings)
+	}
+	for _, f := range rep.Findings {
+		if f.Kind != verify.KindGap || f.Witness["b"] != "false" || f.Witness["n"][0] != '1' {
+			t.Errorf("%+v", f)
+		}
+	}
+}
