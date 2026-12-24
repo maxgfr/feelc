@@ -88,22 +88,26 @@ func Build(cm *ir.CompiledModel) *Report {
 // citations. Advisory only.
 func BuildWithSource(cm *ir.CompiledModel, source []byte) *Report {
 	r := Build(cm)
-	type cite struct{ name, text string }
+	type cite struct {
+		name   string
+		tokens map[string]bool
+	}
 	var cites []cite
 	for i := range cm.Decisions {
 		if s := cm.Decisions[i].Meta.Source; s != "" {
-			cites = append(cites, cite{cm.Decisions[i].Name, s})
+			cites = append(cites, cite{cm.Decisions[i].Name, distinctiveTokens(s)})
 		}
 	}
 	for _, in := range r.Inputs {
 		if in.Source != "" {
-			cites = append(cites, cite{in.Name, in.Source})
+			cites = append(cites, cite{in.Name, distinctiveTokens(in.Source)})
 		}
 	}
 	for _, sp := range splitSpans(string(source)) {
 		cov := SpanCoverage{Span: truncate(sp.text, 200), Line: sp.line}
+		tokens := distinctiveTokens(sp.text)
 		for _, c := range cites {
-			if matches(c.text, sp.text) {
+			if matches(c.tokens, tokens) {
 				cov.Covered = true
 				cov.By = append(cov.By, c.name)
 			}
@@ -161,12 +165,10 @@ func splitSpans(src string) []span {
 
 // matches is the heuristic: a citation matches a span when at least 60% of the citation's
 // distinctive tokens appear in the span. Conservative by design (avoids false "covered").
-func matches(citation, spanText string) bool {
-	ct := distinctiveTokens(citation)
+func matches(ct, st map[string]bool) bool {
 	if len(ct) == 0 {
 		return false
 	}
-	st := distinctiveTokens(spanText)
 	hit := 0
 	for tok := range ct {
 		if st[tok] {
