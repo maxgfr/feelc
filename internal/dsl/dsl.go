@@ -417,7 +417,7 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 				}
 				dec.Priority = append(dec.Priority, cell)
 			}
-		case strings.Contains(t, "=>"):
+		case index(t, "=>") >= 0:
 			r, err := parseRule(t, ln.no, lineIndent)
 			if err != nil {
 				return dec, err
@@ -475,7 +475,7 @@ func checkDecisionBody(d model.Decision, seen map[string]int) error {
 }
 
 func parseRule(t string, no, indent int) (model.Rule, error) {
-	idx := strings.Index(t, "=>")
+	idx := index(t, "=>")
 	if idx < 0 {
 		return model.Rule{}, diag.New(diag.CodeRuleSyntax, no, "rule without `=>`")
 	}
@@ -608,7 +608,7 @@ func expandBoundedQuantifier(src string) (string, error) {
 	}
 	var elems []string
 	if inner != "" {
-		for _, e := range strings.Split(inner, ",") {
+		for _, e := range SplitComma(inner) {
 			if e = strings.TrimSpace(e); e == "" {
 				return "", fmt.Errorf("empty element in `{...}`")
 			}
@@ -781,6 +781,28 @@ func percentLiteral(s string) (string, bool) {
 
 // --- splitting helpers ---
 
+// index is strings.Index, for a separator that is not inside a string.
+func index(s, sep string) int {
+	inStr := false
+	for i := 0; i < len(s); i++ {
+		if s[i] == '"' {
+			inStr = !inStr
+		} else if !inStr && strings.HasPrefix(s[i:], sep) {
+			return i
+		}
+	}
+	return -1
+}
+
+// SplitComma splits s at each ',' that is not inside a string.
+func SplitComma(s string) []string {
+	var out []string
+	for i := index(s, ","); i >= 0; i = index(s, ",") {
+		out, s = append(out, s[:i]), s[i+1:]
+	}
+	return append(out, s)
+}
+
 // splitCellsCol splits s by '|' and returns each trimmed cell with its 1-based
 // column in the source line. baseOff = 0-based offset of s in the trimmed line;
 // indent = number of leading whitespace characters of the raw line.
@@ -788,7 +810,7 @@ func splitCellsCol(s string, baseOff, indent int) []cellSeg {
 	var out []cellSeg
 	start := 0
 	for {
-		rel := strings.IndexByte(s[start:], '|')
+		rel := index(s[start:], "|")
 		end := len(s)
 		if rel >= 0 {
 			end = start + rel
@@ -812,7 +834,7 @@ func splitListCol(s string, baseOff, indent int) []cellSeg {
 	var out []cellSeg
 	start := 0
 	for {
-		rel := strings.IndexByte(s[start:], ',')
+		rel := index(s[start:], ",")
 		end := len(s)
 		if rel >= 0 {
 			end = start + rel

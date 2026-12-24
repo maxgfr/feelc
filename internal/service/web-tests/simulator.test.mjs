@@ -93,3 +93,8 @@ test("parseJSON reads what JSON.parse reads, and refuses what it refuses", () =>
   assert.equal(page.run("stringifyJSON({ a: undefined, b: null })"), '{"b":null}');
   assert.equal(page.run('Object.keys(parseJSON(\'{"__proto__":1}\')).join()'), "__proto__");
 });
+
+test("a value of an enumeration can hold a comma", () => {
+  const page = openEditor();
+  assert.deepEqual(plain(page.run(`parseEnum('in {"a, b", "c",1}')`)), ["a, b", "c", "1"]);
+});

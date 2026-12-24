@@ -16,6 +16,7 @@ import (
 
 	"github.com/maxgfr/feelc/internal/decimal"
 	"github.com/maxgfr/feelc/internal/diag"
+	"github.com/maxgfr/feelc/internal/dsl"
 	"github.com/maxgfr/feelc/internal/ir"
 	"github.com/maxgfr/feelc/internal/model"
 	"github.com/maxgfr/feelc/internal/typecheck"
@@ -813,7 +814,7 @@ func parseDomain(s string) (ir.Domain, error) {
 	if strings.HasPrefix(rest, "{") {
 		body := strings.TrimSuffix(strings.TrimPrefix(rest, "{"), "}")
 		dom := ir.Domain{Kind: ir.DomEnum}
-		for _, part := range strings.Split(body, ",") {
+		for _, part := range dsl.SplitComma(body) {
 			part = strings.TrimSpace(part)
 			if part == "" {
 				continue

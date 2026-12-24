@@ -293,7 +293,7 @@ func trimAll(xs []string) []string {
 
 func commaList(s string) string {
 	var out []string
-	for _, x := range trimAll(strings.Split(s, ",")) {
+	for _, x := range trimAll(dsl.SplitComma(s)) {
 		if x != "" {
 			out = append(out, x)
 		}

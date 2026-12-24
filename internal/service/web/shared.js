@@ -395,7 +395,8 @@ const sim = { goal: "", meta: [], input: {}, decInfo: {}, syncing: false, lastTr
 function parseEnum(domain) {
   const m = (domain || "").match(/in\s*\{(.+)\}/);
   if (!m) return null;
-  return m[1].split(",").map((s) => s.trim().replace(/^"|"$/g, ""));
+  // a comma followed by an odd number of quotes is inside a string
+  return m[1].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((s) => s.trim().replace(/^"|"$/g, ""));
 }
 function parseRange(domain) {
   const m = (domain || "").match(/(in\s*)?([\[(])\s*(-?[\d.]+|-inf)\s*\.\.\s*(-?[\d.]+|\+inf)\s*([\])])/);
