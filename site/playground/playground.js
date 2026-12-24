@@ -77,7 +77,19 @@ function selectExample(i) {
   const ex = window.__examples && window.__examples[i];
   if (!ex) return;
   $("source").value = ex.rules;
+  shown = { i, text: $("source").value }; // read back: a textarea has its own line ends
   refreshAll(); // shared.js: re-verify, re-graph, rebuild the reactive simulator
+}
+
+// The example in the editor, and its text: nothing here is saved, so an edit is not replaced without asking.
+let shown = null;
+function pickExample(sel) {
+  if (sel.value === "") return;
+  if (shown && $("source").value !== shown.text && !confirm("Your changes are not kept. Replace them with this example?")) {
+    sel.value = String(shown.i);
+    return;
+  }
+  selectExample(Number(sel.value));
 }
 
 const DEFAULT_RULES = `model "promo" {}
@@ -99,7 +111,7 @@ function onReady() {
   $("verify-btn").addEventListener("click", verify);
   $("graph-btn").addEventListener("click", showGraph);
   $("trace-btn").addEventListener("click", showTrace);
-  $("example").addEventListener("change", (e) => { if (e.target.value !== "") selectExample(Number(e.target.value)); });
+  $("example").addEventListener("change", (e) => pickExample(e.target));
   initSim(); // shared.js: reactive inputs ⇄ JSON ⇄ result, live on every edit
   loadExamples().then(() => {
     if (!$("source").value.trim()) { $("source").value = DEFAULT_RULES; refreshAll(); }
