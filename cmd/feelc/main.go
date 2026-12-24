@@ -71,22 +71,27 @@ func reportCompileErr(err error, asJSON bool) error {
 // It also returns the verification report (recomputed for a binary). On compilation error with
 // --json, the structured error has already been rendered (errAlreadyReported).
 func loadModel(path string, asJSON bool) (*ir.CompiledModel, *verify.Report, error) {
-	data, err := os.ReadFile(path)
+	cm, err := loadCompiled(path, asJSON)
 	if err != nil {
 		return nil, nil, err
 	}
-	if ir.IsEncoded(data) {
-		cm, err := ir.Decode(data)
-		if err != nil {
-			return nil, nil, err
-		}
-		return cm, verify.Verify(cm), nil
-	}
-	cm, _, rep, err := loader.CompileFile(path, data)
+	return cm, verify.Verify(cm), nil
+}
+
+// loadCompiled is loadModel without the verification.
+func loadCompiled(path string, asJSON bool) (*ir.CompiledModel, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, nil, reportCompileErr(err, asJSON)
+		return nil, err
 	}
-	return cm, rep, nil
+	if ir.IsEncoded(data) {
+		return ir.Decode(data)
+	}
+	cm, err := loader.CompileOnly(path, data)
+	if err != nil {
+		return nil, reportCompileErr(err, asJSON)
+	}
+	return cm, nil
 }
 
 // cmdCompile compiles a .rules source into serialized canonical IR (.ir.bin) and prints the hash.
@@ -105,7 +110,7 @@ func cmdCompile(args []string) error {
 	if err != nil {
 		return err
 	}
-	cm, _, _, err := loader.CompileFile(*rulesPath, src)
+	cm, err := loader.CompileOnly(*rulesPath, src)
 	if err != nil {
 		return reportCompileErr(err, *asJSON)
 	}
@@ -395,7 +400,7 @@ func cmdCheck(args []string) error {
 	if *rulesPath == "" || *claimsPath == "" {
 		return fmt.Errorf("--rules and --claims are required")
 	}
-	cm, _, err := loadModel(*rulesPath, *asJSON)
+	cm, err := loadCompiled(*rulesPath, *asJSON)
 	if err != nil {
 		return err
 	}
@@ -452,7 +457,7 @@ func cmdInputs(args []string) error {
 	if *rulesPath == "" || *decision == "" {
 		return fmt.Errorf("--rules and --decision are required")
 	}
-	cm, _, err := loadModel(*rulesPath, *asJSON)
+	cm, err := loadCompiled(*rulesPath, *asJSON)
 	if err != nil {
 		return err
 	}
@@ -1152,7 +1157,7 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return fmt.Errorf("--input: %w", err)
 	}
-	cm, _, err := loadModel(*rulesPath, *asJSON)
+	cm, err := loadCompiled(*rulesPath, *asJSON)
 	if err != nil {
 		return err
 	}
@@ -1197,7 +1202,7 @@ func cmdExplain(args []string) error {
 	if err != nil {
 		return fmt.Errorf("--input: %w", err)
 	}
-	cm, _, err := loadModel(*rulesPath, *asJSON)
+	cm, err := loadCompiled(*rulesPath, *asJSON)
 	if err != nil {
 		return err
 	}

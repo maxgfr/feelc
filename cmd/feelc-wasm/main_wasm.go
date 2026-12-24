@@ -122,7 +122,7 @@ func runFn(args []js.Value) (any, error) {
 	if doc.Decision == "" {
 		return nil, errors.New("`decision` field required")
 	}
-	cm, _, _, err := loader.Compile([]byte(doc.Rules))
+	cm, err := loader.CompileOnly("", []byte(doc.Rules))
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func traceFn(args []js.Value) (any, error) {
 	if err := json.Unmarshal([]byte(argStr(args, 0)), &doc); err != nil {
 		return nil, err
 	}
-	cm, _, _, err := loader.Compile([]byte(doc.Rules))
+	cm, err := loader.CompileOnly("", []byte(doc.Rules))
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func traceFn(args []js.Value) (any, error) {
 
 // modelFn: source -> {name,inputs,decisions}. Mirrors GET /v1/model.
 func modelFn(args []js.Value) (any, error) {
-	cm, _, _, err := loader.Compile([]byte(argStr(args, 0)))
+	cm, err := loader.CompileOnly("", []byte(argStr(args, 0)))
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func requiredFn(args []js.Value) (any, error) {
 	if err := json.Unmarshal([]byte(argStr(args, 0)), &doc); err != nil {
 		return nil, err
 	}
-	cm, _, _, err := loader.Compile([]byte(doc.Rules))
+	cm, err := loader.CompileOnly("", []byte(doc.Rules))
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +243,7 @@ func checkFn(args []js.Value) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cm, _, _, err := loader.Compile([]byte(doc.Rules))
+	cm, err := loader.CompileOnly("", []byte(doc.Rules))
 	if err != nil {
 		return nil, err
 	}

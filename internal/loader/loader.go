@@ -30,13 +30,9 @@ func Compile(src []byte) (*ir.CompiledModel, string, *verify.Report, error) {
 // CompileFile is Compile with a file name propagated onto structured errors
 // (diag.Error.File), for usable "file:line:col: ..." diagnostics.
 func CompileFile(path string, src []byte) (*ir.CompiledModel, string, *verify.Report, error) {
-	m, err := dsl.ParseFile(path, string(src))
+	cm, err := CompileOnly(path, src)
 	if err != nil {
-		return nil, "", nil, err // already stamped by ParseFile
-	}
-	cm, err := compiler.Compile(m)
-	if err != nil {
-		return nil, "", nil, diag.WithFileIfDiag(err, path)
+		return nil, "", nil, err
 	}
 	rep := verify.Verify(cm)
 	// Hash = CANONICAL identity of the compiled model (hex(ir.Hash)), not of the source text:
@@ -46,6 +42,20 @@ func CompileFile(path string, src []byte) (*ir.CompiledModel, string, *verify.Re
 		return nil, "", nil, err
 	}
 	return cm, hex.EncodeToString(h[:]), rep, nil
+}
+
+// CompileOnly is CompileFile without the proof, for what evaluates a model once and shows no report: the
+// proof of a large table costs many times the rest.
+func CompileOnly(path string, src []byte) (*ir.CompiledModel, error) {
+	m, err := dsl.ParseFile(path, string(src))
+	if err != nil {
+		return nil, err // already stamped by ParseFile
+	}
+	cm, err := compiler.Compile(m)
+	if err != nil {
+		return nil, diag.WithFileIfDiag(err, path)
+	}
+	return cm, nil
 }
 
 // Reload reads a file and publishes it into reg IF valid. In strict mode, verification
