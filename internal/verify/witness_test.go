@@ -42,3 +42,11 @@ func TestRulesReachedByNull(t *testing.T) {
 		t.Errorf("%+v %v", out, err)
 	}
 }
+
+// A boolean restricted to one value was tested with the other one too.
+func TestBooleanEnumDomain(t *testing.T) {
+	rep := verify.Verify(compile(t, "model \"m\" {}\ninput ok : boolean in {true}\ndecision d : number {\nneeds: ok\nhit: unique\ntrue => 1\n}"))
+	if len(rep.Findings) != 0 {
+		t.Errorf("false findings: %+v", rep.Findings)
+	}
+}

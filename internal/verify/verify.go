@@ -573,7 +573,13 @@ func buildDim(col string, rules []ir.Rule, idx int, dom ir.Domain) (dim, error) 
 		w, err := numericWitnesses(nums, dom)
 		return dim{col: col, witnesses: w}, err
 	case hasBool:
-		return dim{col: col, witnesses: []ir.Value{ir.Bool(false), ir.Bool(true)}}, nil
+		var both []ir.Value
+		for _, v := range []ir.Value{ir.Bool(false), ir.Bool(true)} {
+			if InDomain(dom, v) {
+				both = append(both, v)
+			}
+		}
+		return dim{col: col, witnesses: both}, nil
 	case hasStr:
 		return dim{col: col, witnesses: discreteWitnesses(strVals, dom)}, nil
 	default:
