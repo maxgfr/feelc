@@ -1,7 +1,8 @@
 // Package i18nguard holds a single regression guard: the whole repository (code, docs, UI) must be
 // English. The project did an i18n-to-English pass; this test fails the build if French creeps back
 // in. This file is the one place that necessarily names French letters/words, so the walk skips any
-// path containing "i18nguard". Data files (.rules, testdata) and the vendored fork (third_party) are
+// path containing "i18nguard". The translated pages of the site (site/fr) are the other exception:
+// French is what they are for, and English stays the source language. Data files (.rules, testdata) and the vendored fork (third_party) are
 // out of scope.
 package i18nguard
 
@@ -52,6 +53,9 @@ func TestRepositoryIsEnglish(t *testing.T) {
 			case ".git", "third_party", "dist", "node_modules", "testdata", "vendor":
 				return filepath.SkipDir
 			}
+			if rel, _ := filepath.Rel(root, path); filepath.ToSlash(rel) == "site/fr" { // a translation
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if !scanExt[strings.ToLower(filepath.Ext(path))] {
@@ -69,7 +73,8 @@ func TestRepositoryIsEnglish(t *testing.T) {
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 1024*1024), 4*1024*1024)
 		for ln := 1; sc.Scan(); ln++ {
-			line := sc.Text()
+			// The link to the translation is named in its own language.
+			line := strings.ReplaceAll(sc.Text(), ">Français</a>", "></a>")
 			for _, r := range line {
 				if accents[r] {
 					violations = append(violations, rel+":"+itoa(ln)+" — French accented letter "+string(r)+" in: "+trim(line))
