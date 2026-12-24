@@ -19,6 +19,19 @@ beforeAll(async () => {
   feelc = await createEngine();
 });
 
+describe("createEngine", () => {
+  // The token was read after the download of the binary: both engines took the last one, and the first
+  // call ended in a timeout.
+  it("starts two engines with their own token at the same time", async () => {
+    const [a, b] = await Promise.all([
+      createEngine({ instanceToken: "feelcFirst" }),
+      createEngine({ instanceToken: "feelcSecond" }),
+    ]);
+    expect(a.run(MODEL, "discount_pct", { cart_total: 60, is_member: false }).output).toBe(5);
+    expect(b.run(MODEL, "discount_pct", { cart_total: 60, is_member: false }).output).toBe(5);
+  }, 15_000);
+});
+
 describe("run (compile at runtime)", () => {
   it("evaluates a collect-max table", () => {
     expect(feelc.run(MODEL, "discount_pct", { cart_total: 120, is_member: true }).output).toBe(10);

@@ -103,11 +103,12 @@ function waitFor<T>(pred: () => T | undefined, timeoutMs = 10_000): Promise<T> {
 export async function loadEngine(opts: CreateEngineOptions): Promise<FeelcWasm> {
   const token = opts.instanceToken || "feelc";
   const g = globalThis as Record<string, unknown>;
-  // Tell Go which global name to register under (read synchronously inside main()).
-  g["feelcInstanceToken"] = token;
 
   const go = newGo();
   const instance = await instantiate(go.importObject, opts);
+  // Tell Go which global name to register under. main() reads it synchronously inside go.run: set any earlier,
+  // another createEngine() can change it while this one waits for its binary.
+  g["feelcInstanceToken"] = token;
   // go.run starts main(); main() registers globalThis[token] then parks on select{} forever — so it
   // never resolves. Do NOT await it.
   void go.run(instance);
