@@ -186,3 +186,42 @@ func TestImportOfOutputClauses(t *testing.T) {
 		t.Errorf("%v %v", warns, err)
 	}
 }
+
+// `default` went out as one more rule: a conflict under UNIQUE and ANY, one more result under the policies
+// that collect.
+func TestExportKeepsDefault(t *testing.T) {
+	for _, tc := range []struct{ typ, hit, rules string }{
+		{"number", "hit: first", "< 5 => 1\ndefault => 9"},
+		{"number", "hit: unique", "< 5 => 1\ndefault => 9"},
+		{"number", "hit: any", "< 5 => 1\n< 3 => 1\ndefault => 9"},
+		{"string", "hit: priority\npriority: \"c\", \"b\", \"a\"", "< 5 => \"a\"\n< 3 => \"b\"\ndefault => \"c\""},
+		{"number", "hit: collect sum", "< 5 => 1\n< 3 => 2\ndefault => 9"},
+		{"number", "hit: collect", "< 5 => 1\n< 3 => 2\ndefault => 9"},
+		{"number", "hit: collect count", "< 5 => 1\n< 3 => 2\ndefault => 9"},
+		{"number", "hit: rule order", "< 5 => 1\n< 3 => 2\ndefault => 9"},
+	} {
+		src := fmt.Sprintf("model \"m\" {}\ninput n : number\ndecision d : %s {\nneeds: n\n%s\n%s\n}", tc.typ, tc.hit, tc.rules)
+		m, err := dsl.Parse(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		xml, _, err := dmnxml.Export(m)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.hit, err)
+		}
+		back, _, err := dmnxml.Import(xml)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.hit, err)
+		}
+		for _, n := range []string{"1", "4", "7"} {
+			in := map[string]any{"n": json.Number(n)}
+			want, err := engine.Run(src, "d", in)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.hit, err)
+			}
+			if got, err := engine.Run(back, "d", in); err != nil || fmt.Sprint(got) != fmt.Sprint(want) {
+				t.Errorf("%s: d(%s) = %v, %v after export, want %v", tc.hit, n, got, err, want)
+			}
+		}
+	}
+}

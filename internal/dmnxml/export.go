@@ -15,7 +15,8 @@ import (
 // the DMN standard does NOT capture (never conform silently):
 //   - input domains (`in [..]`, `>= 0`): outside the DMN decisionTable;
 //   - BKM: inlined at compile time, not mapped to a DMN businessKnowledgeModel;
-//   - `default` line: emitted as an "all any" rule (DMN has no default keyword);
+//   - `default` line: a last "all any" rule under FIRST, the default output entry of the table under the
+//     other single-hit policies, left out where feelc never uses it (the policies that collect);
 //   - `applicable if`: DMN has no non-applicable value, null stands for it;
 //   - units, and the bounded-quantifier sugar.
 //
@@ -73,10 +74,19 @@ func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warn
 	}
 
 	hp, agg := mapHitPolicyOut(d.HitPolicy)
+	rules := make([]model.Rule, 0, len(d.Rules))
+	var defaults []model.Cell // for the default output entries
 	for _, r := range d.Rules {
-		if r.IsDefault {
+		switch {
+		case !r.IsDefault:
+			rules = append(rules, r)
+		case hp == "FIRST":
+			rules = append(rules, r)
 			*warns = append(*warns, fmt.Sprintf("decision %q: `default` line emitted as an \"all any\" rule (DMN has no default keyword) — semantics approximated", d.Name))
-			break
+		case hp == "UNIQUE" || hp == "ANY" || hp == "PRIORITY":
+			defaults = r.Outputs
+		default:
+			*warns = append(*warns, fmt.Sprintf("decision %q: `default` line not exported (never used under this hit policy)", d.Name))
 		}
 	}
 	fmt.Fprintf(b, "  <decision name=%s>\n", xmlAttr(d.Name))
@@ -95,19 +105,26 @@ func writeDecisionXML(b *strings.Builder, m *model.Model, d model.Decision, warn
 		fmt.Fprintf(b, "      <input><inputExpression typeRef=%s><text>%s</text></inputExpression></input>\n",
 			xmlAttr(inputType(m, n)), xmlEsc(n))
 	}
-	for _, o := range outs {
+	for k, o := range outs {
 		fmt.Fprintf(b, "      <output name=%s typeRef=%s", xmlAttr(o.name), xmlAttr(o.typ))
-		if len(d.Priority) == 0 { // the compiler only takes a priority line on a single output
+		var body string
+		if len(d.Priority) > 0 { // the compiler only takes a priority line on a single output
+			values := make([]string, len(d.Priority)) // highest priority first, as DMN reads them
+			for i, c := range d.Priority {
+				values[i] = outputText(c, o.typ)
+			}
+			body = fmt.Sprintf("<outputValues><text>%s</text></outputValues>", xmlEsc(strings.Join(values, ", ")))
+		}
+		if k < len(defaults) {
+			body += fmt.Sprintf("<defaultOutputEntry><text>%s</text></defaultOutputEntry>", xmlEsc(outputText(defaults[k], o.typ)))
+		}
+		if body == "" {
 			b.WriteString("/>\n")
 			continue
 		}
-		values := make([]string, len(d.Priority)) // highest priority first, as DMN reads them
-		for i, c := range d.Priority {
-			values[i] = outputText(c, o.typ)
-		}
-		fmt.Fprintf(b, "><outputValues><text>%s</text></outputValues></output>\n", xmlEsc(strings.Join(values, ", ")))
+		fmt.Fprintf(b, ">%s</output>\n", body)
 	}
-	for _, r := range d.Rules {
+	for _, r := range rules {
 		b.WriteString("      <rule>\n")
 		for j := 0; j < len(d.Needs); j++ {
 			cell := "" // `default` or absent column -> empty DMN entry (= any)
