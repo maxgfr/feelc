@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -42,7 +43,14 @@ func hasDupName(names []string) (bool, string) {
 }
 
 func ParseString(input string) (Node, error) {
+	return ParseStringWithNames(input, nil)
+}
+
+// ParseStringWithNames is ParseString for a model that declares the given names. A keyword ends the name in
+// front of it (`a and b` is two names), except where the text goes on as one of these (`terms and conditions`).
+func ParseStringWithNames(input string, names Names) (Node, error) {
 	parser := NewParser(NewScanner(input))
+	parser.names = names
 	return parser.Parse()
 }
 
@@ -59,7 +67,31 @@ const maxParseDepth = 400
 type Parser struct {
 	scanner *Scanner
 	depth   int // current recursion depth (bounded by maxParseDepth; guards against stack overflow)
+	names   Names
 }
+
+// Names holds the declared names that have a keyword after their first word (true), and the texts these names
+// start with (false).
+type Names map[string]bool
+
+// maxNameWords bounds how far the parser looks ahead at each keyword.
+const maxNameWords = 16
+
+// Add records a declared name, if the parser needs to know it.
+func (n Names) Add(name string) {
+	words := strings.Split(strings.TrimSpace(name), " ")
+	if len(words) < 2 || len(words) > maxNameWords ||
+		!slices.ContainsFunc(words[1:], func(w string) bool { return containsKeywords(afterName, w) }) {
+		return
+	}
+	for i := 1; i <= len(words); i++ {
+		start := strings.Join(words[:i], " ")
+		n[start] = n[start] || i == len(words)
+	}
+}
+
+// afterName are the keywords that can follow an operand.
+var afterName = []string{"and", "or", "in", "then", "else", "return", "satisfies"}
 
 func NewParser(scanner *Scanner) *Parser {
 	return &Parser{
@@ -529,7 +561,7 @@ func (p *Parser) singleElement() (Node, error) {
 
 func (p *Parser) parseVar() (Node, error) {
 	textRange := p.startTextRange()
-	name, err := p.parseName()
+	name, err := p.parseName(afterName...)
 	if err != nil {
 		return nil, err
 	}
@@ -588,7 +620,7 @@ func (p *Parser) parseName(stopKeywords ...string) (string, error) {
 			// keyworlds
 			//if p.CurrentToken()
 			kwVal := p.CurrentToken().Value
-			if len(names) > 0 && containsKeywords(stopKeywords, kwVal) {
+			if len(names) > 0 && containsKeywords(stopKeywords, kwVal) && !p.inDeclaredName(names) {
 				break
 			} else {
 				names = append(names, kwVal)
@@ -605,6 +637,23 @@ func (p *Parser) parseName(stopKeywords ...string) (string, error) {
 		return "", p.Unexpected(TokenName)
 	}
 	return strings.Join(names, " "), nil
+}
+
+// inDeclaredName reports whether the words read so far and the tokens that follow make one of p.names.
+func (p *Parser) inDeclaredName(words []string) bool {
+	text := strings.Join(words, " ")
+	if _, ok := p.names[text]; !ok {
+		return false
+	}
+	for ahead := *p.scanner; ; {
+		text += " " + ahead.Current().Value
+		if whole, ok := p.names[text]; whole || !ok {
+			return whole
+		}
+		if ahead.Next() != nil {
+			return false
+		}
+	}
 }
 
 func (p *Parser) parseBracketOrRange() (Node, error) {

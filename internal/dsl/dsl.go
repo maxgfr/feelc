@@ -40,7 +40,8 @@ func Parse(src string) (*model.Model, error) {
 
 // ParseFile reads a .rules source associating a file name (propagated onto errors).
 func ParseFile(file, src string) (*model.Model, error) {
-	p := &parser{lines: splitLines(src), file: file}
+	lines := splitLines(src)
+	p := &parser{lines: lines, file: file, names: declaredNames(lines)}
 	m, err := p.parse()
 	if err != nil {
 		return nil, diag.WithFileIfDiag(err, file)
@@ -58,6 +59,30 @@ type parser struct {
 	i       int
 	file    string
 	pending model.Meta // annotations (`@title`, …) awaiting the next input/decision
+	names   feel.Names // declared names, for the FEEL parser
+}
+
+// declaredNames collects the names of the inputs, decisions, BKMs and parameters, which can hold a keyword
+// (`terms and conditions`).
+func declaredNames(lines []line) feel.Names {
+	names := feel.Names{}
+	for _, l := range lines {
+		kind, rest, _ := strings.Cut(strings.TrimSpace(l.text), " ")
+		switch kind {
+		case "input", "decision":
+			name, _, _ := strings.Cut(rest, ":")
+			names.Add(name)
+		case "bkm":
+			name, params, _ := strings.Cut(rest, "(")
+			names.Add(name)
+			params, _, _ = strings.Cut(params, ")")
+			for _, param := range splitList(params) {
+				name, _, _ := strings.Cut(param, ":")
+				names.Add(name)
+			}
+		}
+	}
+	return names
 }
 
 // takeMeta returns the accumulated annotations and clears them (consumed by an input/decision).
@@ -160,7 +185,7 @@ func (p *parser) parse() (*model.Model, error) {
 			if err := p.noDanglingMeta(ln.no); err != nil {
 				return nil, err
 			}
-			b, err := parseBKM(t, ln.no)
+			b, err := p.parseBKM(t, ln.no)
 			if err != nil {
 				return nil, err
 			}
@@ -176,7 +201,7 @@ func (p *parser) parse() (*model.Model, error) {
 				m.Decisions = append(m.Decisions, dec)
 				continue
 			}
-			dec, err := parseExprDecision(t, ln.no) // literal-expression (1 line)
+			dec, err := p.parseExprDecision(t, ln.no) // literal-expression (1 line)
 			if err != nil {
 				return nil, err
 			}
@@ -390,19 +415,19 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 			}
 		case strings.HasPrefix(t, "= "):
 			// expression decision in block form (so it can carry `applicable if`)
-			cell, err := parseCell(strings.TrimSpace(t[1:]), ln.no, lineIndent+2, true)
+			cell, err := p.parseCell(strings.TrimSpace(t[1:]), ln.no, lineIndent+2, true)
 			if err != nil {
 				return dec, err
 			}
 			dec.Expr = &cell
 		case strings.HasPrefix(t, "not applicable if "):
-			cell, err := parseCell(strings.TrimSpace(strings.TrimPrefix(t, "not applicable if")), ln.no, lineIndent+18, true)
+			cell, err := p.parseCell(strings.TrimSpace(strings.TrimPrefix(t, "not applicable if")), ln.no, lineIndent+18, true)
 			if err != nil {
 				return dec, err
 			}
 			dec.Applicable, dec.ApplicableNeg = &cell, true
 		case strings.HasPrefix(t, "applicable if "):
-			cell, err := parseCell(strings.TrimSpace(strings.TrimPrefix(t, "applicable if")), ln.no, lineIndent+14, true)
+			cell, err := p.parseCell(strings.TrimSpace(strings.TrimPrefix(t, "applicable if")), ln.no, lineIndent+14, true)
 			if err != nil {
 				return dec, err
 			}
@@ -411,14 +436,14 @@ func (p *parser) parseDecision(header string, no, indent int) (model.Decision, e
 			dec.HitPolicy = strings.TrimSpace(strings.TrimPrefix(t, "hit:"))
 		case strings.HasPrefix(t, "priority:"):
 			for _, c := range splitListCol(strings.TrimPrefix(t, "priority:"), len("priority:"), lineIndent) {
-				cell, err := parseCell(c.text, ln.no, c.col, true)
+				cell, err := p.parseCell(c.text, ln.no, c.col, true)
 				if err != nil {
 					return dec, err
 				}
 				dec.Priority = append(dec.Priority, cell)
 			}
 		case index(t, "=>") >= 0:
-			r, err := parseRule(t, ln.no, lineIndent)
+			r, err := p.parseRule(t, ln.no, lineIndent)
 			if err != nil {
 				return dec, err
 			}
@@ -474,7 +499,7 @@ func checkDecisionBody(d model.Decision, seen map[string]int) error {
 		WithSuggestion("split it into two decisions, one using the other")
 }
 
-func parseRule(t string, no, indent int) (model.Rule, error) {
+func (p *parser) parseRule(t string, no, indent int) (model.Rule, error) {
 	idx := index(t, "=>")
 	if idx < 0 {
 		return model.Rule{}, diag.New(diag.CodeRuleSyntax, no, "rule without `=>`")
@@ -487,7 +512,7 @@ func parseRule(t string, no, indent int) (model.Rule, error) {
 		r.IsDefault = true // `default` line: no conditions
 	} else {
 		for _, c := range condCells {
-			cell, err := parseCell(c.text, no, c.col, false)
+			cell, err := p.parseCell(c.text, no, c.col, false)
 			if err != nil {
 				return model.Rule{}, err
 			}
@@ -495,7 +520,7 @@ func parseRule(t string, no, indent int) (model.Rule, error) {
 		}
 	}
 	for _, c := range splitCellsCol(rhs, idx+2, indent) {
-		cell, err := parseCell(c.text, no, c.col, true)
+		cell, err := p.parseCell(c.text, no, c.col, true)
 		if err != nil {
 			return model.Rule{}, err
 		}
@@ -530,7 +555,7 @@ func isTableHeader(t string) bool {
 }
 
 // parseExprDecision parses `decision <name> : <type> = <FEEL expr>` (literal-expression decision).
-func parseExprDecision(t string, no int) (model.Decision, error) {
+func (p *parser) parseExprDecision(t string, no int) (model.Decision, error) {
 	h := strings.TrimSpace(strings.TrimPrefix(t, "decision"))
 	name, rest, ok := splitColon(h)
 	if !ok {
@@ -553,7 +578,7 @@ func parseExprDecision(t string, no int) (model.Decision, error) {
 		return model.Decision{}, diag.Wrap(diag.CodeFeelSyntax, no,
 			fmt.Sprintf("invalid bounded quantifier %q", exprSrc), err)
 	}
-	node, err := feel.ParseString(parseSrc)
+	node, err := feel.ParseStringWithNames(parseSrc, p.names)
 	if err != nil {
 		return model.Decision{}, diag.Wrap(diag.CodeFeelSyntax, no,
 			fmt.Sprintf("invalid FEEL expression %q", exprSrc), err)
@@ -649,7 +674,7 @@ func substitutePlaceholder(body, repl string) string {
 // parseBKM parses `bkm <name>(p1:t1, p2:t2):ret = <FEEL expr>`.
 // The `(p:t):ret` signature is feelc DSL syntax (not standard FEEL) — split here;
 // only the `= expr` body is delegated to the FEEL parser.
-func parseBKM(t string, no int) (model.BKM, error) {
+func (p *parser) parseBKM(t string, no int) (model.BKM, error) {
 	rest := strings.TrimSpace(strings.TrimPrefix(t, "bkm"))
 	op := strings.IndexByte(rest, '(')
 	cp := strings.IndexByte(rest, ')')
@@ -688,7 +713,7 @@ func parseBKM(t string, no int) (model.BKM, error) {
 	}
 	bkm.Ret = ret
 	bodySrc = strings.TrimSpace(bodySrc)
-	node, err := feel.ParseString(bodySrc)
+	node, err := feel.ParseStringWithNames(bodySrc, p.names)
 	if err != nil {
 		return model.BKM{}, diag.Wrap(diag.CodeFeelSyntax, no,
 			fmt.Sprintf("invalid FEEL BKM body %q", bodySrc), err)
@@ -736,7 +761,7 @@ func parseTypeDecl(t string, no int) (model.TypeDecl, error) {
 
 // parseCell normalizes a cell. isOutput=false for a condition, true for an output.
 // col is the 1-based column of the cell in the source line (0 if unknown).
-func parseCell(src string, no, col int, isOutput bool) (model.Cell, error) {
+func (p *parser) parseCell(src string, no, col int, isOutput bool) (model.Cell, error) {
 	s := strings.TrimSpace(src)
 	cell := model.Cell{Src: s, Line: no, Col: col}
 	if s == "-" && !isOutput {
@@ -751,7 +776,7 @@ func parseCell(src string, no, col int, isOutput bool) (model.Cell, error) {
 		cell.Node = &feel.NumberNode{Value: frac}
 		return cell, nil
 	}
-	node, err := feel.ParseString(s)
+	node, err := feel.ParseStringWithNames(s, p.names)
 	if err != nil {
 		return model.Cell{}, diag.Wrap(diag.CodeFeelSyntax, no,
 			fmt.Sprintf("invalid FEEL cell %q", s), err).WithCol(col)
