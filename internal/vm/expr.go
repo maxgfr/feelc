@@ -3,6 +3,7 @@ package vm
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	apd "github.com/cockroachdb/apd/v3"
@@ -313,6 +314,9 @@ func unaryNum(op ir.Opcode, a ir.Value) (ir.Value, error) {
 	return ir.Num(r), nil
 }
 
+// exact keeps every digit of a remainder and of the integer quotient behind it.
+var exact = decimal.Ctx.WithPrecision(math.MaxUint32)
+
 // binaryNum applies a deterministic two-arg numeric built-in: round(x, n) (round to n decimal
 // places, HALF_EVEN) and modulo(x, y) (DMN floored modulo). null/non-applicable propagate; both
 // operands must be numeric. Frozen decimal context -> determinism preserved (ADR 0002).
@@ -365,19 +369,16 @@ func binaryNum(op ir.Opcode, a, b ir.Value) (ir.Value, error) {
 		if b.Num.Sign() == 0 {
 			return ir.Value{}, fmt.Errorf("modulo by zero")
 		}
-		// DMN modulo: x - y*floor(x/y) (the result follows the divisor's sign).
-		q := new(apd.Decimal)
-		if _, err := decimal.Ctx.Quo(q, a.Num, b.Num); err != nil {
+		// DMN modulo: x - y*floor(x/y) (the result follows the divisor's sign). Only the result is rounded: a
+		// rounded quotient can be the next integer, and the result is then off by y or more.
+		if _, err := exact.Rem(r, a.Num, b.Num); err != nil {
 			return ir.Value{}, err
 		}
-		if _, err := decimal.Ctx.Floor(q, q); err != nil {
-			return ir.Value{}, err
+		round := decimal.FromInt(0)
+		if r.Sign() != 0 && r.Negative != b.Num.Negative {
+			round = b.Num
 		}
-		prod := new(apd.Decimal)
-		if _, err := decimal.Ctx.Mul(prod, b.Num, q); err != nil {
-			return ir.Value{}, err
-		}
-		if _, err := decimal.Ctx.Sub(r, a.Num, prod); err != nil {
+		if _, err := decimal.Ctx.Add(r, r, round); err != nil {
 			return ir.Value{}, err
 		}
 		return ir.Num(r), nil
