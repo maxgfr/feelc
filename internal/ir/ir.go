@@ -10,6 +10,8 @@
 // Slice 1 only materializes (1) + (2) with literal outputs.
 package ir
 
+import "sync"
+
 // Op: normalized operator of a table cell (unary test).
 type Op uint8
 
@@ -155,17 +157,18 @@ type CompiledModel struct {
 	Units     map[string]string // canonical physical unit per input/decision (in-memory; "" = dimensionless)
 	Decisions []Decision
 
-	byName map[string]int
+	indexed sync.Once // concurrent requests share the model
+	byName  map[string]int
 }
 
 // Decision finds a decision by name (lazy index).
 func (cm *CompiledModel) Decision(name string) (*Decision, bool) {
-	if cm.byName == nil {
+	cm.indexed.Do(func() {
 		cm.byName = make(map[string]int, len(cm.Decisions))
 		for i := range cm.Decisions {
 			cm.byName[cm.Decisions[i].Name] = i
 		}
-	}
+	})
 	if i, ok := cm.byName[name]; ok {
 		return &cm.Decisions[i], true
 	}
