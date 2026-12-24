@@ -332,6 +332,8 @@ func traceValue(v ir.Value) string {
 			return "true"
 		}
 		return "false"
+	case ir.TagDate, ir.TagDuration, ir.TagNA:
+		return fmt.Sprint(v.ToAny())
 	default:
 		return "null"
 	}

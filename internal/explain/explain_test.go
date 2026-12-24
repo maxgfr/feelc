@@ -175,3 +175,22 @@ func TestExplainLiteralExprIsHonest(t *testing.T) {
 		t.Errorf("the expression source (ExprSrc) must be set")
 	}
 }
+
+// The date that a rule matched on was shown as null.
+func TestExplainShowsDateValues(t *testing.T) {
+	m, err := dsl.Parse("model \"m\" {}\ninput due : date\ninput delay : duration\ndecision d : number {\nneeds: due, delay\nhit: first\n>= date(\"2024-01-01\") | > duration(\"P1D\") => 1\n}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, err := compiler.Compile(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := explain.Explain(cm, "d", map[string]any{"due": "2024-03-01", "delay": "P3D"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.Cells) != 2 || tr.Cells[0].Value != "2024-03-01" || tr.Cells[1].Value != "P3D" {
+		t.Errorf("cells: %+v", tr.Cells)
+	}
+}
