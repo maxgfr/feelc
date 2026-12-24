@@ -6,6 +6,9 @@
   <title>feelc: an open source DMN/FEEL business rules engine</title>
   <meta name="description" content="Write decision tables in a readable DMN/FEEL language, check that no case is missing or in conflict, and run them from a CLI, an HTTP service or WebAssembly." />
   <link rel="canonical" href="https://feelc.maxgfr.fr/" />
+  <link rel="alternate" hreflang="en" href="https://feelc.maxgfr.fr/" />
+  <link rel="alternate" hreflang="fr" href="https://feelc.maxgfr.fr/fr/" />
+  <link rel="alternate" hreflang="x-default" href="https://feelc.maxgfr.fr/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="feelc" />
   <meta property="og:title" content="feelc: an open source DMN/FEEL business rules engine" />
@@ -65,6 +68,18 @@
   </section>
 
   <section class="codeblock">
+    <h2>What it is for</h2>
+    <p>Rules that decide something about a person or an order: who qualifies for a benefit, which discount applies,
+      which tax band, whether a loan is accepted. You write them as tables in a text file, and feelc gives the
+      answer for a case. When a table must give one answer, it also reports the cases that no rule covers. The
+      repository has <a href="https://github.com/maxgfr/feelc/tree/main/examples">worked examples</a> for credit,
+      insurance, leave, income tax and social benefits.</p>
+    <p>The playground needs no install. For your own program, download the binary for macOS, Linux or Windows from the
+      <a href="https://github.com/maxgfr/feelc/releases">releases</a> and start the HTTP service with
+      <code>feelc serve</code>, or run <code>npm install feelc</code> to use the same engine from JavaScript.</p>
+  </section>
+
+  <section class="codeblock">
     <p style="color:var(--muted);text-align:center">A rule looks like this — paste it into the playground:</p>
     <pre><code>model "promo" {}
 
@@ -83,7 +98,8 @@ decision discount_pct : number {
 
   </main>
   <footer class="site">
-    feelc · Apache-2.0 · <a href="https://github.com/maxgfr/feelc" target="_blank" rel="noopener">github.com/maxgfr/feelc</a> · <a href="https://maxgfr.fr/">Maxime Golfier</a>
+    feelc · Apache-2.0 · <a href="https://github.com/maxgfr/feelc" target="_blank" rel="noopener">github.com/maxgfr/feelc</a> · <a href="https://maxgfr.fr/">Maxime Golfier</a> · <a href="fr/" hreflang="fr" lang="fr">Français</a>
+    <br />Related: <a href="https://db-schema-viewer.maxgfr.fr/">DB Schema Viewer</a> · <a href="https://csv-ai-analyzer.maxgfr.fr/">CSV AI Analyzer</a>
   </footer>
   <script>(function(){var t=document.getElementById('theme-toggle');if(t)t.addEventListener('click',function(){var d=document.documentElement,n=d.dataset.theme==='light'?'dark':'light';d.dataset.theme=n;try{localStorage.setItem('feelc.theme',n);}catch(e){}});})();</script>
 </body>

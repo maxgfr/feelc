@@ -273,7 +273,7 @@ function checkLinks() {
 
 // buildSitemap lists the pages of the site: the static ones and every generated doc.
 function buildSitemap() {
-  const urls = [SITE, `${SITE}playground/`, ...DOCS.map(docUrl)];
+  const urls = [SITE, `${SITE}fr/`, `${SITE}playground/`, ...DOCS.map(docUrl)];
   const body = urls.map((u) => `  <url><loc>${u}</loc></url>\n`).join("");
   writeFileSync(
     join(siteDir, "sitemap.xml"),

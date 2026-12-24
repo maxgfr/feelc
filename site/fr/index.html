@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>feelc : moteur de règles métier open source (DMN, FEEL)</title>
+<meta name="description" content="Écrivez vos règles métier dans des tables de décision lisibles, vérifiez qu’aucun cas ne manque, puis exécutez-les en terminal, en HTTP ou en JavaScript.">
+<link rel="canonical" href="https://feelc.maxgfr.fr/fr/">
+<link rel="alternate" hreflang="en" href="https://feelc.maxgfr.fr/">
+<link rel="alternate" hreflang="fr" href="https://feelc.maxgfr.fr/fr/">
+<link rel="alternate" hreflang="x-default" href="https://feelc.maxgfr.fr/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="feelc">
+<meta property="og:title" content="feelc : moteur de règles métier open source (DMN, FEEL)">
+<meta property="og:description" content="Écrivez vos règles métier dans des tables de décision lisibles, vérifiez qu’aucun cas ne manque, puis exécutez-les en terminal, en HTTP ou en JavaScript.">
+<meta property="og:url" content="https://feelc.maxgfr.fr/fr/">
+<meta property="og:image" content="https://feelc.maxgfr.fr/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="fr_FR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"feelc","url":"https://feelc.maxgfr.fr/","description":"Écrivez vos règles métier dans des tables de décision lisibles, vérifiez qu’aucun cas ne manque, puis exécutez-les en terminal, en HTTP ou en JavaScript.","image":"https://feelc.maxgfr.fr/og.png","applicationCategory":"DeveloperApplication","operatingSystem":"Any","inLanguage":["en"],"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"sameAs":"https://github.com/maxgfr/feelc","author":{"@type":"Person","name":"Maxime Golfier","url":"https://maxgfr.fr/"}}</script>
+<link rel="icon" href="../icon.svg">
+<style>
+:root{color-scheme:light dark;--accent:#1559bd;--bg:#fff;--fg:#17181c;--soft:#5a5d66;--line:#e3e4e8}
+@media (prefers-color-scheme:dark){:root{--accent:color-mix(in oklab,#1559bd 45%,#fff);--bg:#121317;--fg:#eceded;--soft:#a5a8b1;--line:#2b2d34}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.6 system-ui,sans-serif}
+main,header,footer{max-width:42rem;margin:0 auto;padding:0 1.25rem}header{display:flex;align-items:center;gap:.75rem;padding-top:2rem}
+header img{width:2.5rem;height:2.5rem;border-radius:.5rem}header a.name{color:inherit;font-weight:600;text-decoration:none}header a.lang{margin-left:auto}
+h1{font-size:clamp(1.75rem,1.3rem + 2vw,2.5rem);line-height:1.15;letter-spacing:-.02em;margin:2.5rem 0 1rem;text-wrap:balance}
+h2{font-size:1.25rem;line-height:1.3;margin:2.5rem 0 .5rem}h3{font-size:1.0625rem;margin:1.25rem 0 .25rem}p{margin:.5rem 0;text-wrap:pretty}ul{padding-left:1.25rem}li{margin:.25rem 0}
+a{color:var(--accent);text-underline-offset:.2em}a:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:.25rem}
+a.open{display:inline-block;margin:1.25rem 0;padding:.75rem 1.25rem;border-radius:.625rem;background:var(--accent);color:var(--bg);font-weight:600;text-decoration:none}
+footer{margin-top:3rem;padding-top:1.25rem;padding-bottom:3rem;border-top:1px solid var(--line);color:var(--soft)}
+code{font-size:.9em;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header><img src="../icon.svg" alt="" width="40" height="40"><a class="name" href="../">feelc</a><a class="lang" hreflang="en" lang="en" href="../">In English</a></header>
+<main>
+<h1>Des règles métier lisibles, et vérifiées avant de servir</h1>
+<p>feelc sert à sortir les règles du code : qui a droit à une aide, quelle remise appliquer, quelle tranche d’impôt retenir. Elles s’écrivent dans un fichier texte, sous forme de tables de décision inspirées de la norme DMN et de son langage FEEL.</p>
+<p>Avant toute exécution, le moteur cherche les cas oubliés et les règles qui se contredisent. Le site et la documentation sont en anglais.</p>
+<p><a class="open" href="../">Voir feelc (en anglais)</a></p>
+<h2>Un exemple</h2>
+<p>Une boutique accorde 5 % de remise à partir de 50 €, 10 % à partir de 100 €, et 8 % aux membres. Trois lignes de table suffisent, lues dans l’ordre : la première qui convient donne la remise. Il manque un cas, et <code>feelc verify</code> le montre par un exemple, un panier à 25 € d’un client qui n’est pas membre.</p>
+<p>Le dépôt contient d’autres modèles à lire : impôt sur le revenu, crédit, assurance, congés, aide sociale.</p>
+<h2>Où l’exécuter</h2>
+<ul>
+<li>En ligne de commande, sur macOS, Linux et Windows : un seul programme à télécharger.</li>
+<li>En service HTTP, avec <code>feelc serve</code>.</li>
+<li>Dans une application JavaScript, avec le paquet npm <code>feelc</code>, qui contient le même moteur en WebAssembly.</li>
+<li>Dans le <a href="https://feelc.maxgfr.fr/playground/">banc d’essai en ligne</a>, sans rien installer.</li>
+</ul>
+<h2>La place de l’IA</h2>
+<p>Un modèle de langage peut rédiger les règles à partir d’une description. C’est facultatif, et il faut votre clé. Le moteur compile et vérifie le résultat, puis renvoie les erreurs au modèle. Au moment de décider, aucune IA n’intervient : les mêmes données donnent toujours la même réponse, et chaque réponse peut être expliquée règle par règle.</p>
+<h2>Vos données</h2>
+<p>Le banc d’essai calcule dans votre navigateur : les règles et les valeurs saisies n’en sortent pas. Le programme et le service tournent sur vos machines. Seule la rédaction assistée envoie du texte, au fournisseur que vous avez choisi.</p>
+<h2>Limites</h2>
+<p>feelc couvre une partie de FEEL. Il refuse ce qui rendrait la vérification impossible, comme les boucles sur des listes de taille libre, les expressions régulières ou un appel réseau en pleine décision. Votre programme doit donc préparer les données avant. Les durées se comptent en jours entiers.</p>
+<p>L’import et l’export de fichiers DMN existent ; ce qui sort de ce périmètre donne un avertissement ou un refus.</p>
+<h2>Questions</h2>
+<h3>Faut-il savoir programmer ?</h3>
+<p>Pour lire une table, non. Pour l’écrire, il faut apprendre une petite syntaxe, et le banc d’essai aide à s’y mettre. Brancher le moteur sur une application demande un développeur.</p>
+<h3>Les calculs d’argent sont-ils exacts ?</h3>
+<p>Oui, les nombres sont décimaux et exacts, sans les arrondis des nombres à virgule flottante.</p>
+<h3>Quelle est la licence ?</h3>
+<p>Apache 2.0. Le moteur est gratuit, y compris pour un usage commercial.</p>
+</main>
+<footer>
+<p><a href="https://github.com/maxgfr/feelc">Code source sur GitHub</a>. Fait par <a href="https://maxgfr.fr/">Maxime Golfier</a>.</p>
+<p>Autres apps : <a href="https://db-schema-viewer.maxgfr.fr/">DB Schema Viewer</a>, <a href="https://csv-ai-analyzer.maxgfr.fr/">CSV AI Analyzer</a>.</p>
+</footer>
+</body>
+</html>
