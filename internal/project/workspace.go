@@ -199,6 +199,13 @@ func (w *Workspace) DeleteModuleIfMatch(name, ifMatch string) (*Project, error) 
 	if err := w.checkMatch(m, ifMatch); err != nil {
 		return nil, err
 	}
+	// Someone may have bound a module to this one in the manifest since it was read. A project that is broken
+	// on disk keeps the current one: deleting the module may be what repairs it.
+	if p, err := w.reloadLocked(); err == nil {
+		if m, ok = p.Module(name); !ok {
+			return nil, fmt.Errorf("no such module %q", name)
+		}
+	}
 	if deps := w.dependentsOf(name); len(deps) > 0 {
 		return nil, fmt.Errorf("module %q is used by %s (remove the `uses` binding first)", name, strings.Join(deps, ", "))
 	}

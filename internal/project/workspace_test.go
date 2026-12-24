@@ -198,3 +198,26 @@ func TestWorkspaceDeleteKeepsAFileAnotherModuleUses(t *testing.T) {
 		t.Errorf("the file of b is gone: %v", err)
 	}
 }
+
+// The manifest may have been edited by hand since it was read: a binding added there counts.
+func TestWorkspaceDeleteReadsTheManifestAgain(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, ManifestName, `{"modules":[{"name":"kyc","path":"kyc.rules"},{"name":"loan","path":"loan.rules"}]}`)
+	writeFile(t, dir, "kyc.rules", "model \"kyc\" {}\ninput score : number >= 0\ndecision passed : boolean = score >= 600\n")
+	writeFile(t, dir, "loan.rules", "model \"loan\" {}\ninput ok : boolean\ndecision approved : boolean = ok\n")
+	ws, err := OpenWorkspace(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := `{"modules":[{"name":"kyc","path":"kyc.rules"},{"name":"loan","path":"loan.rules","uses":{"ok":"kyc.passed"}}]}`
+	writeFile(t, dir, ManifestName, bound)
+	if _, err := ws.DeleteModule("kyc"); err == nil || !strings.Contains(err.Error(), "loan") {
+		t.Errorf("expected a refusal naming loan, got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "kyc.rules")); err != nil {
+		t.Errorf("kyc.rules was removed: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, ManifestName)); string(b) != bound {
+		t.Errorf("the manifest was changed: %s", b)
+	}
+}

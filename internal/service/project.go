@@ -299,8 +299,8 @@ func (s *Server) handleDeleteModule(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := s.ws.DeleteModuleIfMatch(r.PathValue("name"), stripETagQuotes(r.Header.Get("If-Match")))
 	if err != nil {
+		s.PublishProject(s.ws.Current()) // it may have just been read again from disk
 		if errors.Is(err, project.ErrPreconditionFailed) {
-			s.PublishProject(s.ws.Current())
 			writeErr(w, http.StatusPreconditionFailed, err.Error()) // 412: stale If-Match (concurrent edit)
 			return
 		}
