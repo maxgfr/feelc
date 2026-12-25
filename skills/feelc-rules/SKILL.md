@@ -1,7 +1,7 @@
 ---
 name: feelc-rules
 description: Author, verify, and test deterministic business rules and decision tables with the feelc DSL and engine.
-license: Apache-2.0
+license: MIT
 metadata:
   version: 0.2.0
 disable-model-invocation: true

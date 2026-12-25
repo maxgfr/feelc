@@ -13,7 +13,7 @@
     "wasm",
     "webassembly"
   ],
-  "license": "Apache-2.0",
+  "license": "MIT",
   "author": "maxgfr",
   "repository": {
     "type": "git",

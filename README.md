@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/maxgfr/feelc/actions/workflows/ci.yml/badge.svg)](https://github.com/maxgfr/feelc/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/maxgfr/feelc?sort=semver)](https://github.com/maxgfr/feelc/releases)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Go](https://img.shields.io/badge/go-1.25%2B-00ADD8.svg)](https://go.dev/)
 [![Playground](https://img.shields.io/badge/try-WASM%20playground-4ea1ff.svg)](https://feelc.maxgfr.fr/playground/)
 
@@ -322,7 +322,7 @@ Build & test instructions, the [architecture map](docs/architecture.md), and the
 
 ## License
 
-Apache-2.0. See [LICENSE](./LICENSE).
+MIT. See [LICENSE](./LICENSE).
 
 ## Manual skill invocation
 

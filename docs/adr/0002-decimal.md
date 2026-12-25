@@ -35,6 +35,6 @@ rounding + parsing/formatting = a project in itself, a source of subtle determin
 ## Consequences
 
 - Determinism and exactness **acquired immediately**, without weeks of fragile numerical code.
-- One more Apache-2.0 dependency (compatible with feelc's Apache-2.0 license).
+- One more Apache-2.0 dependency (compatible with feelc's MIT license).
 - The VM's `Value` will carry an apd decimal (or a compact view of it); the allocation cost
   of apd in the hot path will be **measured** in Slice 4/5 and optimized if necessary (pooling, or int128).
